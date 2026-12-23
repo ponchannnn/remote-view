@@ -4,6 +4,14 @@ import { CONTROL_CHANNEL_LABEL, parseControlMessage } from '../protocol.js';
 
 const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 
+// Chromium は、受信側の SDP に stereo=1 がないと Opus をモノラルで復号する。
+function requestStereo(sdp) {
+  const payloadTypes = [...sdp.matchAll(/^a=rtpmap:(\d+) opus\//gim)].map(([, pt]) => pt);
+  return sdp.replace(/^a=fmtp:(\d+) (.*)$/gm, (line, pt, params) =>
+    payloadTypes.includes(pt) && !/(^|;)stereo=/.test(params) ? `${line};stereo=1` : line,
+  );
+}
+
 export class ViewerSession {
   #pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
   #sendSignal;
@@ -40,7 +48,8 @@ export class ViewerSession {
 
     this.#enqueue(async () => {
       await this.#pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
-      await this.#pc.setLocalDescription();
+      const answer = await this.#pc.createAnswer();
+      await this.#pc.setLocalDescription({ type: 'answer', sdp: requestStereo(answer.sdp) });
       this.#sendSignal({
         type: 'answer',
         sessionId: this.id,

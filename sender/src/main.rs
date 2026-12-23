@@ -1,3 +1,4 @@
+mod audio;
 mod config;
 mod control;
 mod encoder;
@@ -23,6 +24,8 @@ async fn main() {
         .with(tracing_subscriber::fmt::layer())
         .with(filter)
         .init();
+    // FFmpeg は標準エラーに直接書く。失敗は戻り値で受け取ってこちらのログに出す。
+    ffmpeg_next::log::set_level(ffmpeg_next::log::Level::Quiet);
     let config = config::wait_until_valid().await;
     signaling::run(config).await;
 }
