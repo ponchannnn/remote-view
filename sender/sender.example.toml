@@ -1,0 +1,5 @@
+# %ProgramData%\remote-view\sender.toml に置く
+signaling_url = "wss://rv.example.com/ws"
+token = "signaling.env の REMOTE_VIEW_TOKEN と同じ値"
+id = "main-pc"
+name = "メインPC"

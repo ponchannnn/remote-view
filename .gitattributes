@@ -2,4 +2,5 @@
 *.bat text eol=crlf
 *.ps1 text eol=crlf
 *.png binary
+*.h264 binary
 *.ico binary

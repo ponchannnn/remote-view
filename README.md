@@ -6,7 +6,7 @@
 |---|---|---|
 | `protocol/` | メッセージ型（Rust 共通 crate） | － |
 | `signaling/` | シグナリングサーバー（Raspberry Pi 5 / Rust） | `REMOTE_VIEW_TOKEN=<32文字以上> cargo run` |
-| `sender/` | 送信側（Windows / Rust） | `cargo run` |
+| `sender/` | 送信側（Windows / Rust） | `sender.example.toml` を `%ProgramData%\remote-view\sender.toml` に置いて編集し、`cargo run` |
 | `receiver/` | 受信側（Electron / JavaScript） | `npm install && npm start` |
 
 - 設計方針：[CLAUDE.md](CLAUDE.md)

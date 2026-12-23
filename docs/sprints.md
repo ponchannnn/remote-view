@@ -36,9 +36,9 @@
 ## Sprint 2 — WebRTC疎通（ダミー映像）※最重要の山
 **目的：** 実キャプチャ抜きで、sender(Rust/webrtc-rs) → receiver(Electron) の映像疎通とDataChannelを成立させる。ここで統合の難所を全部出し切る。
 
-- [ ] sender：`webrtc` crate で PeerConnection、STUN設定、テストパターン（または固定H.264サンプル）を `TrackLocalStaticSample` で送出
+- [x] sender：`webrtc` crate で PeerConnection、STUN設定、テストパターン（または固定H.264サンプル）を `TrackLocalStaticSample` で送出
 - [ ] 接続先URLとtokenを設定ファイルから読む（sender は `sender.toml`、receiver は初回入力を `config.json` に保存。場所は CLAUDE.md 参照）
-- [ ] sender ⇄ RPi のシグナリング実装（Sprint1のサーバーと接続、Offer生成）
+- [x] sender ⇄ RPi のシグナリング実装（Sprint1のサーバーと接続、Offer生成）
 - [ ] receiver：RPiへ接続、token入力、senderを選んで握手、受信映像を `<video>` に表示
 - [ ] DataChannel を1本張り、receiver→sender で疎通確認（echoでよい）
 - [ ] ICE/ホールパンチングが実NAT越しで成立することを確認
