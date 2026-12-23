@@ -54,7 +54,7 @@
   - どちらも受信側からデバイス選択・OFFができる。
 - 映像エンコード：**NVENC**。`ffmpeg-next`（libav経由で `h264_nvenc`）。CPUはほぼ使わない。
 - 音声エンコード：PCM → **Opus**（ffmpeg の `libopus`。同じライブラリで済むので別 crate は使わない）。WebRTCの音声はOpus固定。軽いのでCPUでよい。
-- WebRTC：`webrtc`（webrtc-rs）。`TrackLocalStaticSample` にエンコード済みH.264サンプルを流す。音声も同様。制御用DataChannelを1本持つ。
+- WebRTC：`webrtc`（webrtc-rs 0.21）。エンコード済みデータを実時刻のタイムスタンプでRTP化し、`TrackLocalStaticRTP` に流す（`TrackLocalStaticSample` は固定間隔が前提で、変化時だけ届く画面には合わない）。制御用DataChannelを1本持つ。
 - 設定の動的反映：DataChannelで受け取った `set-config` に応じて、モニタ切替・解像度/FPS/ビットレート変更・コーデック切替をストリーム無停止（またはトラック貼り替え）で実施。
 - ログ：画面には一切出さず、`tracing` + `tracing-appender` でローテーションするファイルへ。
 
