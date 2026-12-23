@@ -8,6 +8,7 @@ publish = false
 anyhow = "1.0.105"
 async-trait = "0.1.92"
 bytes = "1.12.2"
+ffmpeg-next = { version = "9.1.0", default-features = false, features = ["codec", "format"] }
 futures-util = "0.3.34"
 rand = "0.10.5"
 remote-view-protocol = { path = "../protocol" }

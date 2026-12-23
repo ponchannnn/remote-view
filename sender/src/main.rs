@@ -1,5 +1,6 @@
 mod config;
 mod control;
+mod encoder;
 mod session;
 mod signaling;
 mod test_pattern;

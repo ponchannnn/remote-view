@@ -53,7 +53,7 @@
   - マイク：視聴開始で自動的にON、視聴終了で必ず閉じる（視聴していない間は開かない）。Windows標準のマイク使用中表示は隠さない。
   - どちらも受信側からデバイス選択・OFFができる。
 - 映像エンコード：**NVENC**。`ffmpeg-next`（libav経由で `h264_nvenc`）。CPUはほぼ使わない。
-- 音声エンコード：PCM → **Opus**（`audiopus` / libopus）。WebRTCの音声はOpus固定。軽いのでCPUでよい。
+- 音声エンコード：PCM → **Opus**（ffmpeg の `libopus`。同じライブラリで済むので別 crate は使わない）。WebRTCの音声はOpus固定。軽いのでCPUでよい。
 - WebRTC：`webrtc`（webrtc-rs）。`TrackLocalStaticSample` にエンコード済みH.264サンプルを流す。音声も同様。制御用DataChannelを1本持つ。
 - 設定の動的反映：DataChannelで受け取った `set-config` に応じて、モニタ切替・解像度/FPS/ビットレート変更・コーデック切替をストリーム無停止（またはトラック貼り替え）で実施。
 - ログ：画面には一切出さず、`tracing` + `tracing-appender` でローテーションするファイルへ。
@@ -123,7 +123,7 @@
 
 ## ビルド/実行
 - signaling：`cd signaling && cargo run`（Pi上）。本番は systemd unit。
-- sender：`cd sender && cargo build --release`。**NVENC対応ffmpegのリンクが必要**（`ffmpeg-next` のビルドに、nvenc有効なffmpeg開発ライブラリ。vcpkg かビルド済み配布を使う。ここは環境構築の最大の山なので最初に潰す）。
+- sender：`cd sender && cargo build --release`。初回は LLVM（libclang）と `sender/scripts/setup-ffmpeg.ps1` が必要（README 参照）。FFmpeg は BtbN の LGPL 共有版をバージョンと SHA-256 で固定している。
 - receiver：`cd receiver && npm install && npm start`。配布は `npm run build`（electron-builder）。
 
 ## 規約
