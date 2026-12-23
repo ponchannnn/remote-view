@@ -1,6 +1,8 @@
 import { SignalingClient } from './signaling.js';
 import { ViewerSession } from './viewer-session.js';
 
+// docs/protocol.md「メディアトラック」
+const MIC_STREAM_ID = 'mic';
 const OFFER_TIMEOUT_MS = 15_000;
 const SIGNALING_STATUS = {
   connecting: 'サーバーに接続しています…',
@@ -124,7 +126,7 @@ function startSession(offer) {
   let lastState = 'new';
   session = new ViewerSession(offer, (message) => signaling.send(message), {
     onStream: (stream) => {
-      $('video').srcObject = stream;
+      $(stream.id === MIC_STREAM_ID ? 'mic' : 'video').srcObject = stream;
     },
     onState: (state) => {
       lastState = state;
@@ -138,6 +140,7 @@ function startSession(offer) {
       session = null;
       lastRequest = null;
       $('video').srcObject = null;
+      $('mic').srcObject = null;
       $('ping').disabled = true;
       $('control-status').textContent = '';
       showNotice(lastState === 'failed' ? P2P_STATUS.failed : P2P_STATUS.closed);

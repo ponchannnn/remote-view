@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{anyhow, Context as _, Result};
+use anyhow::{anyhow, ensure, Context as _, Result};
 use bytes::Bytes;
 use tokio::sync::mpsc;
 use windows::{
@@ -33,6 +33,8 @@ use crate::encoder::{EncoderSettings, VideoEncoder};
 /// 画面が変化しなくてもこの間隔で送る。最後の変化のパケットが失われても、
 /// 次のパケットで receiver が欠落に気づき、再送を要求できる。
 const IDLE_INTERVAL: Duration = Duration::from_millis(200);
+const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(1);
+const RETRY_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone)]
 pub struct VideoSettings {
@@ -100,14 +102,30 @@ pub fn start(
     std::thread::Builder::new()
         .name("video".to_owned())
         .spawn(move || {
-            if let Err(e) = run(&settings, &control, &frames) {
-                tracing::error!("video: {e:#}");
-            }
+            run(&settings, &control, &frames);
         })?;
     Ok(())
 }
 
-fn run(
+/// 停止されるまで配信を続ける。キャプチャが失敗したら作り直す。
+fn run(settings: &VideoSettings, control: &VideoControl, frames: &mpsc::Sender<EncodedFrame>) {
+    while let Err(e) = capture_and_encode(settings, control, frames) {
+        tracing::warn!("video: {e:#}。やり直します");
+        let mut state = control.0.state.lock().unwrap();
+        state.latest = None;
+        let (state, _) = control
+            .0
+            .changed
+            .wait_timeout_while(state, RETRY_INTERVAL, |state| !state.stopped)
+            .unwrap();
+        if state.stopped {
+            break;
+        }
+    }
+}
+
+/// 停止されたら Ok で戻る。
+fn capture_and_encode(
     settings: &VideoSettings,
     control: &VideoControl,
     frames: &mpsc::Sender<EncodedFrame>,
@@ -127,7 +145,8 @@ fn run(
     ))
     .map_err(|e| anyhow!("画面キャプチャを開始できません: {e}"))?;
 
-    let result = encode_loop(settings, interval, control, frames);
+    let is_capturing = || !capture.is_finished();
+    let result = encode_loop(settings, interval, control, frames, is_capturing);
     if let Err(e) = capture.stop() {
         tracing::warn!("video: キャプチャの停止: {e}");
     }
@@ -139,12 +158,14 @@ fn encode_loop(
     interval: Duration,
     control: &VideoControl,
     frames: &mpsc::Sender<EncodedFrame>,
+    is_capturing: impl Fn() -> bool,
 ) -> Result<()> {
     let started_at = Instant::now();
     let mut encoder: Option<(EncoderSettings, VideoEncoder)> = None;
     let mut next_frame_at = started_at;
 
-    while let Some((captured, fresh, mut keyframe)) = wait_for_frame(control, next_frame_at) {
+    while let Some((captured, fresh, mut keyframe)) = wait_for_frame(control, next_frame_at)? {
+        ensure!(is_capturing(), "画面キャプチャが止まりました");
         let now = Instant::now();
         next_frame_at = (next_frame_at + interval).max(now);
 
@@ -158,6 +179,12 @@ fn encode_loop(
         if !matches!(&encoder, Some((current, _)) if *current == encoder_settings) {
             drop(encoder.take());
             let new = VideoEncoder::new(&captured.device, encoder_settings)?;
+            tracing::info!(
+                "video: {}x{} {}fps で配信します",
+                captured.width,
+                captured.height,
+                settings.fps
+            );
             encoder = Some((encoder_settings, new));
             keyframe = true;
         }
@@ -175,33 +202,31 @@ fn encode_loop(
     Ok(())
 }
 
-/// 次にエンコードするフレームを待つ。停止したら None。
-fn wait_for_frame(control: &VideoControl, not_before: Instant) -> Option<(Captured, bool, bool)> {
+/// 次にエンコードするフレームを待つ。停止されたら None。
+fn wait_for_frame(
+    control: &VideoControl,
+    not_before: Instant,
+) -> Result<Option<(Captured, bool, bool)>> {
     let Shared { state, changed } = &*control.0;
-    let idle_deadline = Instant::now() + IDLE_INTERVAL;
+    let started_at = Instant::now();
     let mut state = state.lock().unwrap();
     loop {
         if state.stopped {
-            return None;
+            return Ok(None);
         }
         let now = Instant::now();
         let wake_at = match &state.latest {
-            Some(captured) => {
-                let due = if state.fresh || state.keyframe_requested {
-                    not_before
-                } else {
-                    idle_deadline
-                };
-                if due <= now {
-                    let captured = captured.clone();
-                    let fresh = std::mem::take(&mut state.fresh);
-                    let keyframe = std::mem::take(&mut state.keyframe_requested);
-                    return Some((captured, fresh, keyframe));
-                }
-                due
-            }
-            None => now + IDLE_INTERVAL,
+            Some(_) if state.fresh || state.keyframe_requested => not_before,
+            Some(_) => started_at + IDLE_INTERVAL,
+            None => started_at + FIRST_FRAME_TIMEOUT,
         };
+        if wake_at <= now {
+            // 画面が静止していると次のフレームも来ないので、待ち続けても回復しない。
+            let captured = state.latest.clone().context("最初のフレームが届きません")?;
+            let fresh = std::mem::take(&mut state.fresh);
+            let keyframe = std::mem::take(&mut state.keyframe_requested);
+            return Ok(Some((captured, fresh, keyframe)));
+        }
         state = changed.wait_timeout(state, wake_at - now).unwrap().0;
     }
 }
