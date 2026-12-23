@@ -37,6 +37,7 @@
 **目的：** 実キャプチャ抜きで、sender(Rust/webrtc-rs) → receiver(Electron) の映像疎通とDataChannelを成立させる。ここで統合の難所を全部出し切る。
 
 - [ ] sender：`webrtc` crate で PeerConnection、STUN設定、テストパターン（または固定H.264サンプル）を `TrackLocalStaticSample` で送出
+- [ ] 接続先URLとtokenを設定ファイルから読む（sender は `sender.toml`、receiver は初回入力を `config.json` に保存。場所は CLAUDE.md 参照）
 - [ ] sender ⇄ RPi のシグナリング実装（Sprint1のサーバーと接続、Offer生成）
 - [ ] receiver：RPiへ接続、token入力、senderを選んで握手、受信映像を `<video>` に表示
 - [ ] DataChannel を1本張り、receiver→sender で疎通確認（echoでよい）
@@ -105,6 +106,8 @@
 **目的：** GitHub Releases に新しい版を出せば、両端末が更新される。Sprint 6 のインストーラが前提。
 
 - [ ] tag の push で sender / receiver をビルドし、署名付きで Release に載せる GitHub Actions
+- [ ] リポジトリを public にする（事前に履歴・PR・Release に実メール、ドメイン、token がないことを確認）
+- [ ] 更新しても設定ファイルが維持されることを確認
 - [ ] sender：定期確認 → ダウンロード → 署名検証 → 視聴していないときに自動適用・再起動。起動に失敗したら旧版へ戻す
 - [ ] receiver：更新があれば「更新」ボタンを表示し、押されたら更新して再起動
 - [ ] プロトコル非互換の更新で片側だけ新しくなった場合の挙動を決める（`protocolVersion`）
