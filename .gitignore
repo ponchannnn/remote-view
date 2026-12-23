@@ -1,0 +1,24 @@
+# ビルド成果物
+target/
+node_modules/
+dist/
+out/
+
+# 秘密情報・ローカル設定
+.env
+.env.*
+!.env.example
+config.local.*
+*.pem
+*.key
+
+# ログ
+logs/
+*.log
+
+# エディタ・OS・ツールのローカル設定
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.claude/settings.local.json

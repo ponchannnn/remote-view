@@ -1,0 +1,105 @@
+# スプリント計画
+
+各スプリントは「単体で起動・検証できる状態」で終える。Claude Code のセッションはスプリント単位で区切ると効率がよい。リスクの高い統合（webrtc-rs ↔ ブラウザの疎通）を、重いメディア処理に手を付ける前（Sprint 2）に潰す順序にしてある。
+
+---
+
+## Sprint 0 — 足場づくり & プロトコル定義
+**目的：** 3プロジェクトの雛形が立ち上がり、全員が同じメッセージ仕様を共有している状態。
+
+- [ ] リポジトリ構成を作成（`signaling/` `sender/` `receiver/`、`docs/`）
+- [ ] `signaling/` `sender/` が `cargo run` でhello-world起動、`receiver/` が `npm start` で空ウィンドウ起動
+- [ ] `docs/protocol.md` を作成：
+  - シグナリング（WebSocket/JSON）：`register` / `connect-request` / `offer` / `answer` / `ice-candidate` / `error` の型とフィールド
+  - 制御（DataChannel/JSON）：`set-config`（monitor, width, height, fps, bitrate, codec）/ `config-state` / `monitor-list` の型
+  - token認証の受け渡し方
+- [ ] senderのRust側に serde 構造体、receiverのJS側に対応オブジェクトを置き、スキーマを手動ミラー
+
+**完了条件：** 3つとも起動する。protocol.md に全メッセージ型が揃っている。
+
+---
+
+## Sprint 1 — シグナリングサーバー（RPi）
+**目的：** RPiが presence 管理と握手中継をできる。
+
+- [ ] `tokio` + `axum` でWebSocketサーバー
+- [ ] token認証（未認証は接続拒否）
+- [ ] presence レジストリ（接続中の sender を id で管理、切断で除去）
+- [ ] receiver からの `connect-request` を対象 sender へルーティング
+- [ ] `offer` / `answer` / `ice-candidate` を双方向に中継
+- [ ] systemd unit ファイル（Pi常駐用）とクロスコンパイル手順（`aarch64-unknown-linux-gnu`）をdocsに
+
+**完了条件：** 2つのダミーWSクライアント（wscat等）で登録→接続要求→メッセージ往復が中継される。
+
+---
+
+## Sprint 2 — WebRTC疎通（ダミー映像）※最重要の山
+**目的：** 実キャプチャ抜きで、sender(Rust/webrtc-rs) → receiver(Electron) の映像疎通とDataChannelを成立させる。ここで統合の難所を全部出し切る。
+
+- [ ] sender：`webrtc` crate で PeerConnection、STUN設定、テストパターン（または固定H.264サンプル）を `TrackLocalStaticSample` で送出
+- [ ] sender ⇄ RPi のシグナリング実装（Sprint1のサーバーと接続、Offer生成）
+- [ ] receiver：RPiへ接続、token入力、senderを選んで握手、受信映像を `<video>` に表示
+- [ ] DataChannel を1本張り、receiver→sender で疎通確認（echoでよい）
+- [ ] ICE/ホールパンチングが実NAT越しで成立することを確認
+
+**完了条件：** 別回線の受信側で、送信側のテスト映像が表示され、DataChannelのメッセージが届く。
+
+---
+
+## Sprint 3 — 実キャプチャ & エンコード（sender）
+**目的：** ダミートラックを本物の画面＋音声に置き換える。
+
+- [ ] `windows-capture` で全画面キャプチャ（まずはプライマリモニタ固定）
+- [ ] `ffmpeg-next` + `h264_nvenc` でH.264エンコード → 既存のmediaトラックへ流す
+- [ ] NVENC対応ffmpegのリンク環境を確立（**ここが環境構築の最大の山、最初に潰す**）
+- [ ] `wasapi` ループバックでシステム音取得 → Opusエンコード → 音声トラックで送出
+- [ ] 送信側CPU負荷が低いことを確認（エンコードがGPUに乗っているか）
+
+**完了条件：** 受信側で送信側のリアル画面と音声がリアルタイムに見え/聞こえる。
+
+---
+
+## Sprint 4 — 制御チャネル & 動的再構成
+**目的：** 受信側UIから設定を変え、送信側が無停止で反映する。
+
+- [ ] receiver に設定UI：モニタ選択 / 解像度 / FPS / ビットレート / コーデック
+- [ ] sender が利用可能モニタ一覧を `monitor-list` で通知、現在値を `config-state` で通知
+- [ ] `set-config` 受信で：解像度・FPS・ビットレート変更、モニタ切替、コーデック切替（H.264既定 / VP8 / VP9）をストリーム無停止 or トラック貼り替えで反映
+- [ ] コーデックはブラウザWebRTCが受けられるものだけを提示（HEVCは出さない）
+
+**完了条件：** 視聴中にUI操作で解像度・モニタ・ビットレート等が切り替わる。
+
+---
+
+## Sprint 5 — ヘッドレス化 & 耐障害（sender）
+**目的：** 気づかれず静かに常駐し、勝手に復帰する。
+
+- [ ] `#![windows_subsystem = "windows"]` でコンソール非表示、ウィンドウ・トレイ無し
+- [ ] `tracing` + ローテーションファイルログ（画面出力は完全ゼロ）
+- [ ] ワーカーループを `catch_unwind` で保護し、panic時はログ記録→内部再起動
+- [ ] Windowsサービス化（復旧アクションで自動再起動）、またはログオン時タスク＋失敗時再起動。インストール手順をdocsに
+- [ ] 回線断・グローバルIP変更時のRPi再登録（指数バックオフ）
+- [ ] エラーをユーザーに一切通知しないことを再確認（ダイアログ/通知/コンソール無し）
+
+**完了条件：** 送信側PCを再起動すると自動で常駐復帰し、回線を切って戻すと自動再接続する。画面には何も出ない。
+
+---
+
+## Sprint 6 — 仕上げ & セキュリティ
+**目的：** 実用に耐える堅牢さと配布。
+
+- [ ] TURNフォールバック（対称NAT同士で直結不可時の中継）を任意で追加
+- [ ] token管理・ペアリングのUX改善、第三者視聴不可の再確認
+- [ ] ビットレート自動調整（輻輳時の画質低下）
+- [ ] マルチモニタの複数同時送出（必要なら）
+- [ ] sender のインストーラ、receiver の `electron-builder` 配布ビルド
+- [ ] RPi signaling の堅牢化（再接続時の掃除、ログ）
+
+**完了条件：** 新しい環境にインストールして、トークンだけで繋がる。
+
+---
+
+## 進め方メモ
+- Sprint 2 を越えれば一番の不確実性は消える。ここに時間をかけてよい。
+- Sprint 3 の NVENC対応ffmpegリンクは別で詰まりやすいので、Sprint 2 と並行で環境だけ先に用意しておくと手戻りが少ない。
+- 各スプリント末でコミットし、動く状態を常に残す。
