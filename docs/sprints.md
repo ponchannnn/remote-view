@@ -7,13 +7,13 @@
 ## Sprint 0 — 足場づくり & プロトコル定義
 **目的：** 3プロジェクトの雛形が立ち上がり、全員が同じメッセージ仕様を共有している状態。
 
-- [ ] リポジトリ構成を作成（`signaling/` `sender/` `receiver/`、`docs/`）
-- [ ] `signaling/` `sender/` が `cargo run` でhello-world起動、`receiver/` が `npm start` で空ウィンドウ起動
-- [ ] `docs/protocol.md` を作成：
+- [x] リポジトリ構成を作成（`signaling/` `sender/` `receiver/`、`docs/`）
+- [x] `signaling/` `sender/` が `cargo run` でhello-world起動、`receiver/` が `npm start` で空ウィンドウ起動
+- [x] `docs/protocol.md` を作成：
   - シグナリング（WebSocket/JSON）：`register` / `connect-request` / `offer` / `answer` / `ice-candidate` / `error` の型とフィールド
   - 制御（DataChannel/JSON）：`set-config`（monitor, width, height, fps, bitrate, codec）/ `config-state` / `monitor-list` の型
   - token認証の受け渡し方
-- [ ] senderのRust側に serde 構造体、receiverのJS側に対応オブジェクトを置き、スキーマを手動ミラー
+- [x] senderのRust側に serde 構造体、receiverのJS側に対応オブジェクトを置き、スキーマを手動ミラー
 
 **完了条件：** 3つとも起動する。protocol.md に全メッセージ型が揃っている。
 

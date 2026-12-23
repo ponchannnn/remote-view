@@ -1,0 +1,167 @@
+# プロトコル仕様（version 1）
+
+シグナリング（WebSocket）と制御（DataChannel）のメッセージ定義。**このファイルが正**で、実装は手動ミラーする。
+
+| 実装 | 場所 |
+|---|---|
+| sender (Rust / serde) | `sender/src/protocol.rs` |
+| receiver (JS) | `receiver/src/protocol.js` |
+| 共有サンプル | `docs/protocol-examples.json` |
+
+スキーマを変えるときは上の3つと本書を必ず同時に更新する。`protocol-examples.json` は sender と receiver 双方のテストが読み込み、全メッセージ型が解釈できることを検証する（片側だけの変更はテストで落ちる）。
+
+## 共通ルール
+
+- 1メッセージ = 1つのJSONオブジェクト（テキストフレーム / テキストメッセージ）。
+- `type` で種別を判定する。値は kebab-case、フィールド名は camelCase。
+- 表の「任意」のフィールドは、値がなければ**省略する**（`null` は送らない）。
+- 未知のフィールドは無視する。未知の `type` はログに残して無視する（signaling サーバーは `error` / `bad-message` を返す）。
+
+## 1. シグナリング（WebSocket）
+
+エンドポイント：`/ws`。インターネット越しでは token と SDP が平文で流れないよう `wss://` を使う（TLS 終端の方法は Sprint 1 で決める）。
+
+### 1.1 認証
+
+1. 接続後、クライアントは**最初のメッセージとして** `register` を送り、事前共有 token を渡す。sender も receiver も同じ。
+2. 成功すればサーバーは `registered` を返す。
+3. token 不一致なら `error`（`unauthorized`）を返して切断する。5秒以内に `register` が来ない場合も切断する。
+4. `registered` になるまで、他のメッセージは一切処理も中継もしない。
+
+token は URL のクエリに載せない（アクセスログやプロキシに残るため）。ブラウザの WebSocket API は任意のヘッダを付けられないので、最初のメッセージで渡す方式に統一する。token はログに出力しない。
+
+### 1.2 接続シーケンス
+
+```
+sender                    signaling                    receiver
+  | -- register ------------> |                            |
+  | <------------ registered -|                            |
+  |                           | <------------- register -- |
+  |                           | - registered ------------> |
+  |                           | - sender-list -----------> |
+  |                           | <------ connect-request -- |  senderId
+  | <-------- connect-request |                            |  senderId + sessionId（サーバーが採番）
+  | -- offer ---------------> | - offer -----------------> |
+  | <----------------- answer | <---------------- answer - |
+  | <-- ice-candidate ------> | <-------- ice-candidate -> |  双方向
+  | <============ 映像・音声・DataChannel は P2P =========> |
+```
+
+- Offer は**常に sender が作る**（メディアと DataChannel を持つ側）。
+- `sessionId` はサーバーが採番する。receiver は受け取った `offer` で初めて知る。
+- サーバーは、そのセッションの当事者から来たメッセージだけを相手へ中継する。
+
+### 1.3 メッセージ
+
+#### `register`（client → server）
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `protocolVersion` | integer | ✓ | 現在は `1` |
+| `role` | `"sender"` \| `"receiver"` | ✓ | |
+| `id` | string | ✓ | クライアントID。sender は再起動しても同じ値を使う |
+| `name` | string | 任意 | UI 表示名 |
+| `token` | string | ✓ | 事前共有 token |
+
+同じ `id` の sender が既に登録済みなら、**新しい接続を優先**し古い接続を切る（回線断のあと、サーバーに残った古い接続のせいで再登録できなくなるのを防ぐ）。
+
+#### `registered`（server → client）
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `id` | string | ✓ | 登録された ID |
+
+#### `sender-list`（server → receiver）
+receiver の登録直後と、sender の増減時に送る。
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `senders` | `{ id: string, name?: string }[]` | ✓ | 接続中の sender |
+
+#### `connect-request`（receiver → server → sender）
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `senderId` | string | ✓ | 視聴対象 |
+| `sessionId` | string | 任意 | receiver は送らない。サーバーが中継時に必ず付ける |
+
+#### `offer`（sender → receiver）/ `answer`（receiver → sender）
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `sessionId` | string | ✓ | |
+| `sdp` | string | ✓ | SDP 本文 |
+
+#### `ice-candidate`（双方向）
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `sessionId` | string | ✓ | |
+| `candidate` | object | ✓ | `RTCIceCandidateInit` 相当。下表 |
+
+| `candidate` 内 | 型 | 必須 |
+|---|---|---|
+| `candidate` | string | ✓ |
+| `sdpMid` | string | 任意 |
+| `sdpMLineIndex` | integer | 任意 |
+| `usernameFragment` | string | 任意 |
+
+ブラウザの `RTCIceCandidate.toJSON()` は値がないと `null` を返すので、receiver は `null` のフィールドを除いてから送る。
+
+#### `session-closed`（双方向 / server → client）
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `sessionId` | string | ✓ | |
+| `reason` | string | 任意 | ログ用 |
+
+視聴終了時に当事者が送るほか、片方の WebSocket が切れたときにサーバーが相手へ送る。**P2P 確立後にサーバー起因で届いた場合は映像を止めない**（シグナリングが落ちても視聴は続く）。P2P の生死は PeerConnection の状態で判断する。
+
+#### `error`（server → client）
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `code` | string | ✓ | 下表 |
+| `message` | string | ✓ | ログ向けの説明 |
+| `sessionId` | string | 任意 | 特定セッションのエラーの場合 |
+
+| `code` | 意味 | 切断 |
+|---|---|---|
+| `unauthorized` | token 不一致、または未登録のまま他のメッセージを送った | する |
+| `unsupported-version` | `protocolVersion` が非対応 | する |
+| `bad-message` | JSON やスキーマが不正 | しない |
+| `sender-not-found` | 対象 sender が未接続 | しない |
+| `session-not-found` | 存在しない、または当事者でない `sessionId` | しない |
+
+## 2. 制御（DataChannel）
+
+sender が Offer を作る前に、label `control`・ordered・reliable で1本作る。
+
+チャネルが開いたら sender は `monitor-list`、`config-state` の順に送る。以後は変化のたびに送る。
+
+#### `set-config`（receiver → sender）
+**変更したい項目だけ**を送る部分更新。省略した項目は現状維持。
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `requestId` | string | ✓ | 応答との対応付け |
+| `monitor` | string | 任意 | `monitor-list` の `id` |
+| `width` / `height` | integer | 任意 | 送出解像度(px)。偶数。必ず両方まとめて指定 |
+| `fps` | integer | 任意 | |
+| `bitrate` | integer | 任意 | 映像の目標ビットレート(**bps**) |
+| `codec` | `"h264"` \| `"vp8"` \| `"vp9"` | 任意 | 既定は `h264` |
+
+#### `config-state`（sender → receiver）
+現在**実際に適用されている**設定の全量。`set-config` には成否を問わず必ずこれを1回返す。
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `requestId` | string | 任意 | `set-config` への応答なら同じ値 |
+| `monitor` | string | ✓ | |
+| `width` / `height` | integer | ✓ | |
+| `fps` | integer | ✓ | |
+| `bitrate` | integer | ✓ | bps |
+| `codec` | 同上 | ✓ | |
+| `error` | string | 任意 | 適用に失敗した理由。このとき他の項目は変更前の値 |
+
+#### `monitor-list`（sender → receiver）
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `monitors` | 下表の配列 | ✓ | |
+
+| `monitors[]` 内 | 型 | 必須 |
+|---|---|---|
+| `id` | string | ✓ |
+| `name` | string | ✓ |
+| `width` / `height` | integer | ✓ |
+| `primary` | boolean | ✓ |

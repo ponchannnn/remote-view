@@ -1,0 +1,29 @@
+# remote-view
+
+自分専用PCの画面とシステム音声を、自分の別端末からリアルタイムに視聴する個人用ツール。
+
+| ディレクトリ | 役割 | 起動 |
+|---|---|---|
+| `signaling/` | シグナリングサーバー（Raspberry Pi 5 / Rust） | `cargo run` |
+| `sender/` | 送信側（Windows / Rust） | `cargo run` |
+| `receiver/` | 受信側（Electron / JavaScript） | `npm install && npm start` |
+
+- 設計方針：[CLAUDE.md](CLAUDE.md)
+- 作業計画：[docs/sprints.md](docs/sprints.md)
+- メッセージ仕様：[docs/protocol.md](docs/protocol.md)
+
+## 開発フロー
+
+`main` へは直接 push せず、必ずブランチから PR を出してマージする。
+
+- スプリント本体：`sprint-N/<内容>`。大きいスプリントは検証できる単位で複数の PR に分ける
+- スプリント外の作業：`chore/<内容>`、`fix/<内容>`、`docs/<内容>`
+
+PR 前の確認：
+
+```sh
+# signaling/ と sender/ のそれぞれで
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+# receiver/ で
+npm test
+```
