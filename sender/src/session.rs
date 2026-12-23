@@ -5,28 +5,35 @@ use std::{sync::Arc, time::Duration};
 use anyhow::{bail, Context, Result};
 use remote_view_protocol::{IceCandidateInit, SignalingMessage, CONTROL_CHANNEL_LABEL};
 use rtc::{
-    interceptor::Registry,
-    rtp_transceiver::rtp_sender::{
-        RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters,
-        RtpCodecKind,
-    },
+    interceptor::{Registry, Slot},
+    rtp_transceiver::rtp_sender::{RTCRtpCodec, RTCRtpCodecParameters, RtpCodecKind},
 };
 use tokio::{sync::mpsc, task::JoinSet, time::Instant};
-use webrtc::{
-    media_stream::{track_local::static_sample::TrackLocalStaticSample, MediaStreamTrack},
-    peer_connection::{
-        register_default_interceptors, MediaEngine, PeerConnection, PeerConnectionBuilder,
-        PeerConnectionEventHandler, RTCConfigurationBuilder, RTCIceCandidateInit, RTCIceServer,
-        RTCPeerConnectionIceEvent, RTCPeerConnectionState, RTCSessionDescription,
-    },
+use webrtc::peer_connection::{
+    register_default_interceptors, MediaEngine, PeerConnection, PeerConnectionBuilder,
+    PeerConnectionEventHandler, RTCConfigurationBuilder, RTCIceCandidateInit, RTCIceServer,
+    RTCPeerConnectionIceEvent, RTCPeerConnectionState, RTCSessionDescription,
 };
+use windows_capture::monitor::Monitor;
 
-use crate::{control, test_pattern};
+use crate::{
+    control,
+    keyframe_requests::KeyframeRequests,
+    media_track::MediaTrack,
+    video::{self, EncodedFrame, VideoControl, VideoSettings},
+};
 
 const STUN_SERVER: &str = "stun:stun.l.google.com:19302";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// receiver がトラックを見分けるための MediaStream ID（docs/protocol.md 参照）。
 const SCREEN_STREAM_ID: &str = "screen";
+
+const DEFAULT_FPS: u32 = 60;
+const DEFAULT_BITRATE: u32 = 12_000_000;
+/// 送信待ちのフレーム数の上限。これを超える遅れは、溜めずに捨てる。
+const FRAME_QUEUE_LEN: usize = 4;
+/// ライブラリ標準の interceptor より後ろ。
+const KEYFRAME_REQUESTS_SLOT: usize = 14_000;
 
 /// signaling から届くもの。
 pub enum SessionInput {
@@ -79,7 +86,11 @@ async fn serve(
     let codec = h264_codec();
     let mut media_engine = MediaEngine::default();
     media_engine.register_codec(codec.clone(), RtpCodecKind::Video)?;
-    let registry = register_default_interceptors(Registry::new(), &mut media_engine)?;
+    let video_control = VideoControl::default();
+    let registry = register_default_interceptors(Registry::new(), &mut media_engine)?.with(
+        Slot::from(KEYFRAME_REQUESTS_SLOT),
+        KeyframeRequests::new(video_control.clone()),
+    );
 
     let (events_tx, events) = mpsc::unbounded_channel();
     let pc = PeerConnectionBuilder::new()
@@ -99,7 +110,9 @@ async fn serve(
         .await
         .context("PeerConnection を作成できません")?;
 
-    let result = drive(&pc, codec.rtp_codec, session_id, signaling, inputs, events).await;
+    let video = (codec.rtp_codec, video_control.clone());
+    let result = drive(&pc, video, session_id, signaling, inputs, events).await;
+    video_control.stop();
     if let Err(e) = pc.close().await {
         tracing::warn!("session {session_id}: close: {e}");
     }
@@ -108,19 +121,26 @@ async fn serve(
 
 async fn drive(
     pc: &impl PeerConnection,
-    codec: RTCRtpCodec,
+    (codec, video_control): (RTCRtpCodec, VideoControl),
     session_id: &str,
     signaling: mpsc::UnboundedSender<SignalingMessage>,
     mut inputs: mpsc::UnboundedReceiver<SessionInput>,
     mut events: mpsc::UnboundedReceiver<Event>,
 ) -> Result<()> {
-    let track = Arc::new(video_track(codec)?);
-    let rtp_sender = pc.add_track(track.clone()).await?;
+    let settings = VideoSettings {
+        monitor: Monitor::primary().context("モニタがありません")?,
+        fps: DEFAULT_FPS,
+        bitrate: DEFAULT_BITRATE,
+    };
+    let track = MediaTrack::new(SCREEN_STREAM_ID, RtpCodecKind::Video, codec)?;
+    let rtp_sender = pc.add_track(track.local()).await?;
+    // 接続したら配信タスクへ渡す。残っている間はまだ接続していない。
+    let mut video_track = Some(track);
     let channel = pc.create_data_channel(CONTROL_CHANNEL_LABEL, None).await?;
 
     // どれか1つでも終われば視聴終了。JoinSet を破棄すると残りも止まる。
     let mut tasks = JoinSet::new();
-    tasks.spawn(control::run(channel));
+    tasks.spawn(control::run(channel, settings.clone()));
 
     let offer = pc.create_offer(None).await?;
     let sdp = offer.sdp.clone();
@@ -132,7 +152,6 @@ async fn drive(
     });
 
     let deadline = Instant::now() + CONNECT_TIMEOUT;
-    let mut connected = false;
     loop {
         tokio::select! {
             // signaling が切れると None になるが、確立済みの P2P は続ける。
@@ -145,7 +164,7 @@ async fn drive(
                         tracing::warn!("session {session_id}: ICE candidate を無視します: {e}");
                     }
                 }
-                SessionInput::Closed if !connected => return Ok(()),
+                SessionInput::Closed if video_track.is_some() => return Ok(()),
                 SessionInput::Closed => {}
             },
             Some(event) = events.recv() => match event {
@@ -158,8 +177,9 @@ async fn drive(
                 Event::State(state) => {
                     tracing::info!("session {session_id}: {state}");
                     match state {
-                        RTCPeerConnectionState::Connected if !connected => {
-                            connected = true;
+                        RTCPeerConnectionState::Connected => {
+                            // 一時的な切断からの復帰では、配信は既に動いている。
+                            let Some(track) = video_track.take() else { continue };
                             let payload_type = rtp_sender
                                 .get_parameters()
                                 .await?
@@ -168,7 +188,9 @@ async fn drive(
                                 .first()
                                 .context("映像コーデックが合意されていません")?
                                 .payload_type;
-                            tasks.spawn(test_pattern::stream(track.clone(), payload_type));
+                            let (frames_tx, frames) = mpsc::channel(FRAME_QUEUE_LEN);
+                            video::start(settings.clone(), video_control.clone(), frames_tx)?;
+                            tasks.spawn(send_video(track, frames, payload_type));
                         }
                         RTCPeerConnectionState::Failed => bail!("P2P 接続に失敗しました"),
                         RTCPeerConnectionState::Closed => return Ok(()),
@@ -177,7 +199,7 @@ async fn drive(
                 }
             },
             Some(finished) = tasks.join_next() => return finished?,
-            () = tokio::time::sleep_until(deadline), if !connected => {
+            () = tokio::time::sleep_until(deadline), if video_track.is_some() => {
                 bail!("P2P 接続がタイムアウトしました");
             }
         }
@@ -190,8 +212,8 @@ fn h264_codec() -> RTCRtpCodecParameters {
             mime_type: "video/H264".to_owned(),
             clock_rate: 90_000,
             channels: 0,
-            // Constrained Baseline / level 3.1
-            sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"
+            // High / level 5.2（4K 60fps まで）
+            sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640034"
                 .to_owned(),
             rtcp_feedback: vec![],
         },
@@ -199,26 +221,18 @@ fn h264_codec() -> RTCRtpCodecParameters {
     }
 }
 
-fn video_track(codec: RTCRtpCodec) -> Result<TrackLocalStaticSample> {
-    let encoding = RTCRtpEncodingParameters {
-        rtp_coding_parameters: RTCRtpCodingParameters {
-            ssrc: Some(rand::random()),
-            ..Default::default()
-        },
-        codec,
-        ..Default::default()
-    };
-    let track = MediaStreamTrack::new(
-        SCREEN_STREAM_ID.to_owned(),
-        "video".to_owned(),
-        "video".to_owned(),
-        RtpCodecKind::Video,
-        vec![encoding],
-    );
-    Ok(TrackLocalStaticSample::new(
-        std::time::Instant::now(),
-        track,
-    )?)
+/// エンコード済みフレームを送る。キャプチャが止まるとエラーで終わる。
+async fn send_video(
+    mut track: MediaTrack,
+    mut frames: mpsc::Receiver<EncodedFrame>,
+    payload_type: u8,
+) -> Result<()> {
+    while let Some(frame) = frames.recv().await {
+        track
+            .write(&frame.data, frame.captured_at, payload_type)
+            .await?;
+    }
+    bail!("画面の配信が止まりました")
 }
 
 fn to_rtc(candidate: IceCandidateInit) -> RTCIceCandidateInit {

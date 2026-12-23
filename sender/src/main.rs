@@ -1,9 +1,11 @@
 mod config;
 mod control;
 mod encoder;
+mod keyframe_requests;
+mod media_track;
 mod session;
 mod signaling;
-mod test_pattern;
+mod video;
 
 use tracing_subscriber::{
     filter::{LevelFilter, Targets},
