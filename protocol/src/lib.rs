@@ -1,10 +1,14 @@
-//! `docs/protocol.md` の手動ミラー。変更時は `receiver/src/protocol.js` と
+//! `docs/protocol.md` の Rust 実装（sender と signaling で共有）。変更時は `receiver/src/protocol.js` と
 //! `docs/protocol-examples.json` も揃えること。
 
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const CONTROL_CHANNEL_LABEL: &str = "control";
+
+/// 音声ソースの予約値。これ以外は `AudioDevice::id`。
+pub const AUDIO_OFF: &str = "off";
+pub const AUDIO_DEFAULT: &str = "default";
 
 /// シグナリング（WebSocket）のメッセージ。
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -141,6 +145,10 @@ pub enum ControlMessage {
         bitrate: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         codec: Option<Codec>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        system_audio: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mic: Option<String>,
     },
     ConfigState {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -152,11 +160,17 @@ pub enum ControlMessage {
         /// bps
         bitrate: u32,
         codec: Codec,
+        system_audio: String,
+        mic: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
     MonitorList {
         monitors: Vec<MonitorInfo>,
+    },
+    AudioDeviceList {
+        outputs: Vec<AudioDevice>,
+        inputs: Vec<AudioDevice>,
     },
 }
 
@@ -167,6 +181,13 @@ pub enum Codec {
     H264,
     Vp8,
     Vp9,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioDevice {
+    pub id: String,
+    pub name: String,
+    pub default: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

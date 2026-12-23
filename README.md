@@ -4,6 +4,7 @@
 
 | ディレクトリ | 役割 | 起動 |
 |---|---|---|
+| `protocol/` | メッセージ型（Rust 共通 crate） | － |
 | `signaling/` | シグナリングサーバー（Raspberry Pi 5 / Rust） | `cargo run` |
 | `sender/` | 送信側（Windows / Rust） | `cargo run` |
 | `receiver/` | 受信側（Electron / JavaScript） | `npm install && npm start` |
@@ -22,7 +23,7 @@
 PR 前の確認：
 
 ```sh
-# signaling/ と sender/ のそれぞれで
+# protocol/、signaling/、sender/ のそれぞれで
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 # receiver/ で
 npm test
