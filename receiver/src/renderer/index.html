@@ -8,6 +8,52 @@
     />
     <title>remote-view</title>
     <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
   </head>
-  <body></body>
+  <body>
+    <main>
+      <section id="settings" class="panel" hidden>
+        <h1>接続設定</h1>
+        <form>
+          <label>
+            サーバーのURL
+            <input
+              id="signaling-url"
+              required
+              pattern="wss?://.+"
+              title="wss:// で始まるURL"
+              placeholder="wss://rv.example.com/ws"
+              spellcheck="false"
+            />
+          </label>
+          <label>
+            token
+            <input id="token" type="password" required />
+          </label>
+          <button>保存して接続</button>
+        </form>
+      </section>
+
+      <section id="senders" class="panel" hidden>
+        <h1>視聴する PC</h1>
+        <p id="notice" role="status"></p>
+        <ul id="sender-list"></ul>
+        <p id="no-senders">接続中の PC はありません</p>
+        <footer>
+          <span id="signaling-status" role="status"></span>
+          <button id="open-settings" type="button">設定</button>
+        </footer>
+      </section>
+
+      <section id="viewer" hidden>
+        <video id="video" autoplay playsinline></video>
+        <footer>
+          <span id="p2p-status" role="status"></span>
+          <span id="control-status"></span>
+          <button id="ping" type="button" disabled>応答を確認</button>
+          <button id="stop" type="button">終了</button>
+        </footer>
+      </section>
+    </main>
+  </body>
 </html>
