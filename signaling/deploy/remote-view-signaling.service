@@ -1,0 +1,26 @@
+[Unit]
+Description=remote-view signaling server
+Wants=network-online.target
+After=network-online.target
+# 失敗が続いても再起動を諦めない
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/remote-view-signaling
+EnvironmentFile=/etc/remote-view/signaling.env
+Restart=always
+RestartSec=5
+
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

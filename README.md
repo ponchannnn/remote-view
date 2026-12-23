@@ -5,12 +5,13 @@
 | ディレクトリ | 役割 | 起動 |
 |---|---|---|
 | `protocol/` | メッセージ型（Rust 共通 crate） | － |
-| `signaling/` | シグナリングサーバー（Raspberry Pi 5 / Rust） | `cargo run` |
+| `signaling/` | シグナリングサーバー（Raspberry Pi 5 / Rust） | `REMOTE_VIEW_TOKEN=<32文字以上> cargo run` |
 | `sender/` | 送信側（Windows / Rust） | `cargo run` |
 | `receiver/` | 受信側（Electron / JavaScript） | `npm install && npm start` |
 
 - 設計方針：[CLAUDE.md](CLAUDE.md)
 - 作業計画：[docs/sprints.md](docs/sprints.md)
+- signaling のデプロイ：[docs/deploy-signaling.md](docs/deploy-signaling.md)
 - メッセージ仕様：[docs/protocol.md](docs/protocol.md)
 
 ## 開発フロー

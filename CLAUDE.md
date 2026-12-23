@@ -97,6 +97,7 @@
     sprints.md           スプリント分割（作業はこの順で進める）
     protocol.md          シグナリング/制御メッセージのスキーマ（Sprint 0で作成）
     protocol-examples.json  両実装のテストが読む共有サンプル
+    deploy-signaling.md  RPi へのデプロイ手順（systemd / Cloudflare Tunnel）
   protocol/              Rust 共通crate（メッセージ型。signaling と sender が使う）
   signaling/             Rust (aarch64 Linux / RPi)
   sender/                Rust (Windows x86_64)
