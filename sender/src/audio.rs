@@ -12,8 +12,8 @@ use ffmpeg_next::{
     format::sample::{Sample, Type},
     frame, ChannelLayout, Dictionary, Packet,
 };
-use remote_view_protocol::AudioDevice;
-use tokio::sync::mpsc;
+use remote_view_protocol::{AudioDevice, AUDIO_DEFAULT, AUDIO_OFF};
+use tokio::sync::{mpsc, watch};
 use wasapi::{
     AudioCaptureClient, AudioClient, Device, DeviceEnumerator, Direction, Handle, SampleType,
     StreamMode, WaveFormat,
@@ -33,6 +33,8 @@ const SILENCE_AFTER: Duration = Duration::from_millis(50);
 const MAX_DRIFT: Duration = Duration::from_millis(100);
 const DEVICE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 const REOPEN_INTERVAL: Duration = Duration::from_secs(2);
+/// OFF の間に選択を読み直す間隔。変更にはこれを待たずに気づく。
+const OFF_POLL_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -70,13 +72,18 @@ pub struct EncodedAudio {
 }
 
 /// 専用スレッドで取得を始める。`output` の受信側が破棄されると、デバイスを閉じて終わる。
+/// `selection` は `off`、`default`、またはデバイスの ID で、途中で変えられる。
 ///
 /// デバイスがない・途中で外れた場合は、使えるようになるまで開き直しを試みる。
-pub fn start(source: Source, output: mpsc::Sender<EncodedAudio>) -> Result<()> {
+pub fn start(
+    source: Source,
+    selection: watch::Receiver<String>,
+    output: mpsc::Sender<EncodedAudio>,
+) -> Result<()> {
     std::thread::Builder::new()
         .name(source.name().to_owned())
         .spawn(move || {
-            if let Err(e) = run(source, &output) {
+            if let Err(e) = run(source, selection, &output) {
                 tracing::error!("{}: {e:#}", source.name());
             }
         })?;
@@ -116,7 +123,11 @@ fn init_com() -> Result<()> {
         .context("COM を初期化できません")
 }
 
-fn run(source: Source, output: &mpsc::Sender<EncodedAudio>) -> Result<()> {
+fn run(
+    source: Source,
+    mut selection: watch::Receiver<String>,
+    output: &mpsc::Sender<EncodedAudio>,
+) -> Result<()> {
     init_com()?;
     let mut stream = AudioStream {
         encoder: OpusEncoder::new(source.bitrate())?,
@@ -125,10 +136,22 @@ fn run(source: Source, output: &mpsc::Sender<EncodedAudio>) -> Result<()> {
     };
     let mut last_error = String::new();
     while !output.is_closed() {
-        let result = Capture::open(source).and_then(|capture| {
+        let selected = selection.borrow_and_update().clone();
+        // 選択が変わるか終了するまで待つ。
+        let wait = |limit: Duration| {
+            let until = Instant::now() + limit;
+            while Instant::now() < until && !output.is_closed() && !is_changed(&selection) {
+                std::thread::sleep(CHUNK);
+            }
+        };
+        if selected == AUDIO_OFF {
+            wait(OFF_POLL_LIMIT);
+            continue;
+        }
+        let result = Capture::open(source, &selected).and_then(|capture| {
             tracing::info!("{}: {} を開きました", source.name(), capture.device_name);
             last_error.clear();
-            stream.forward(source, capture)
+            stream.forward(source, &selected, &selection, capture)
         });
         if let Err(e) = result {
             // 同じ理由で失敗し続けても、ログは1回だけにする。
@@ -137,14 +160,15 @@ fn run(source: Source, output: &mpsc::Sender<EncodedAudio>) -> Result<()> {
                 tracing::warn!("{}: {error}", source.name());
                 last_error = error;
             }
-            let retry_at = Instant::now() + REOPEN_INTERVAL;
-            while Instant::now() < retry_at && !output.is_closed() {
-                std::thread::sleep(CHUNK);
-            }
+            wait(REOPEN_INTERVAL);
         }
     }
     tracing::info!("{}: 閉じました", source.name());
     Ok(())
+}
+
+fn is_changed(selection: &watch::Receiver<String>) -> bool {
+    selection.has_changed().unwrap_or(false)
 }
 
 struct AudioStream<'a> {
@@ -155,13 +179,19 @@ struct AudioStream<'a> {
 }
 
 impl AudioStream<'_> {
-    /// 受信側がなくなるか、既定のデバイスが変わったら Ok で戻る。
-    fn forward(&mut self, source: Source, capture: Capture) -> Result<()> {
+    /// 受信側がなくなるか、使うべきデバイスが変わったら Ok で戻る。
+    fn forward(
+        &mut self,
+        source: Source,
+        selected: &str,
+        selection: &watch::Receiver<String>,
+        capture: Capture,
+    ) -> Result<()> {
         let mut pending = VecDeque::new();
         let mut last_data_at = Instant::now();
         let mut device_checked_at = Instant::now();
 
-        while !self.output.is_closed() {
+        while !self.output.is_closed() && !is_changed(selection) {
             // 何も再生されていない間は通知が来ず、時間切れになる。
             let _ = capture.ready.wait_for_event(CHUNK.as_millis() as u32);
             if capture.read(&mut pending)? {
@@ -182,9 +212,9 @@ impl AudioStream<'_> {
                 }
             }
 
-            if device_checked_at.elapsed() > DEVICE_CHECK_INTERVAL {
+            if selected == AUDIO_DEFAULT && device_checked_at.elapsed() > DEVICE_CHECK_INTERVAL {
                 device_checked_at = Instant::now();
-                if default_device(source)?.get_id()? != capture.device_id {
+                if find_device(source, selected)?.get_id()? != capture.device_id {
                     tracing::info!("{}: 既定のデバイスが変わりました", source.name());
                     return Ok(());
                 }
@@ -221,8 +251,8 @@ struct Capture {
 }
 
 impl Capture {
-    fn open(source: Source) -> Result<Self> {
-        let device = default_device(source)?;
+    fn open(source: Source, selected: &str) -> Result<Self> {
+        let device = find_device(source, selected)?;
         let mut client = device.get_iaudioclient()?;
         let format = WaveFormat::new(32, 32, SampleType::Float, SAMPLE_RATE, CHANNELS, None);
         let (_, min_period) = client.get_device_period()?;
@@ -274,10 +304,17 @@ impl Drop for Capture {
     }
 }
 
-fn default_device(source: Source) -> Result<Device> {
-    DeviceEnumerator::new()?
-        .get_default_device(source.device_direction())
-        .context("既定のデバイスがありません")
+fn find_device(source: Source, selected: &str) -> Result<Device> {
+    let enumerator = DeviceEnumerator::new()?;
+    if selected == AUDIO_DEFAULT {
+        enumerator
+            .get_default_device(source.device_direction())
+            .context("既定のデバイスがありません")
+    } else {
+        enumerator
+            .get_device(selected)
+            .context("選択されたデバイスがありません")
+    }
 }
 
 struct OpusEncoder {
@@ -342,6 +379,7 @@ mod tests {
     fn stops_when_receiver_is_dropped() {
         let (output, received) = mpsc::channel(1);
         drop(received);
-        run(Source::System, &output).unwrap();
+        let (_selection, selected) = watch::channel(AUDIO_DEFAULT.to_owned());
+        run(Source::System, selected, &output).unwrap();
     }
 }
