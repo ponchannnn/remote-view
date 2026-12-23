@@ -1,8 +1,12 @@
-// docs/protocol.md の手動ミラー。変更時は sender/src/protocol.rs と
+// docs/protocol.md の手動ミラー。変更時は protocol/src/lib.rs と
 // docs/protocol-examples.json も揃えること。
 
 export const PROTOCOL_VERSION = 1;
 export const CONTROL_CHANNEL_LABEL = 'control';
+
+// 音声ソースの予約値。これ以外は audio-device-list の id。
+export const AUDIO_OFF = 'off';
+export const AUDIO_DEFAULT = 'default';
 
 export const ROLES = ['sender', 'receiver'];
 export const CODECS = ['h264', 'vp8', 'vp9'];
@@ -53,6 +57,8 @@ export const SIGNALING_MESSAGES = {
   error: { code: oneOf(ERROR_CODES), message: string, sessionId: optional(string) },
 };
 
+const audioDevice = object({ id: string, name: string, default: boolean });
+
 export const CONTROL_MESSAGES = {
   'set-config': {
     requestId: string,
@@ -62,6 +68,8 @@ export const CONTROL_MESSAGES = {
     fps: optional(uint),
     bitrate: optional(uint), // bps
     codec: optional(oneOf(CODECS)),
+    systemAudio: optional(string),
+    mic: optional(string),
   },
   'config-state': {
     requestId: optional(string),
@@ -71,8 +79,11 @@ export const CONTROL_MESSAGES = {
     fps: uint,
     bitrate: uint, // bps
     codec: oneOf(CODECS),
+    systemAudio: string,
+    mic: string,
     error: optional(string),
   },
+  'audio-device-list': { outputs: arrayOf(audioDevice), inputs: arrayOf(audioDevice) },
   'monitor-list': {
     monitors: arrayOf(
       object({ id: string, name: string, width: uint, height: uint, primary: boolean }),

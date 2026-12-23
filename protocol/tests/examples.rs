@@ -1,6 +1,6 @@
 //! 共有サンプルを往復変換し、スキーマが `docs/protocol.md` と一致することを確認する。
 
-use remote_view_sender::protocol::{ControlMessage, SignalingMessage};
+use remote_view_protocol::{ControlMessage, SignalingMessage};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 

@@ -1,4 +1,4 @@
-use remote_view_sender::protocol::PROTOCOL_VERSION;
+use remote_view_protocol::PROTOCOL_VERSION;
 
 fn main() {
     println!(
