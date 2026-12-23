@@ -1,6 +1,89 @@
+:root {
+  color-scheme: dark;
+}
+
 body {
   margin: 0;
   background: #111;
   color: #eee;
   font-family: system-ui, sans-serif;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button,
+input {
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+footer span {
+  color: #aaa;
+}
+
+.panel {
+  max-width: 28rem;
+  margin: 10vh auto;
+  padding: 0 1rem;
+}
+
+.panel h1 {
+  font-size: 1.25rem;
+}
+
+.panel footer {
+  justify-content: space-between;
+  margin-top: 2rem;
+}
+
+form,
+label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+form {
+  gap: 1rem;
+}
+
+#sender-list {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+#sender-list button {
+  width: 100%;
+  text-align: left;
+}
+
+#viewer {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  height: 100vh;
+}
+
+#viewer video {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: #000;
+  object-fit: contain;
+}
+
+#viewer footer {
+  padding: 0.5rem 1rem;
+}
+
+#control-status {
+  margin-right: auto;
 }
