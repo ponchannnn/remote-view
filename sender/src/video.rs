@@ -18,6 +18,9 @@ use windows::{
         Direct3D11::{ID3D11Device, ID3D11Multithread, ID3D11Texture2D, D3D11_USAGE_DEFAULT},
         Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
     },
+    Win32::System::Power::{
+        SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
+    },
 };
 use windows_capture::{
     capture::{Context, GraphicsCaptureApiHandler},
@@ -200,8 +203,19 @@ impl VideoControl {
 pub fn start(control: VideoControl, frames: mpsc::Sender<EncodedFrame>) -> Result<()> {
     std::thread::Builder::new()
         .name("video".to_owned())
-        .spawn(move || run(&control, &frames))?;
+        .spawn(move || {
+            keep_display_on();
+            run(&control, &frames);
+        })?;
     Ok(())
+}
+
+/// 視聴中は手元の操作がなく、放っておくと画面が消えて映像も止まるため、スリープと消灯を防ぐ。
+/// 効果は呼び出したスレッドが終わるまで続く。
+fn keep_display_on() {
+    unsafe {
+        SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
+    }
 }
 
 /// 停止されるまで配信を続ける。キャプチャが失敗したら作り直す。

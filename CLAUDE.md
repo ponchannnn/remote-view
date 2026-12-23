@@ -78,9 +78,9 @@
 - STUN は公開サーバー（`stun:stun.l.google.com:19302`）。対称NAT同士で直結不可の場合に備え、TURNは後続スプリントで任意追加（自前 or 有料）。
 
 ## 常駐・耐障害（sender）
-- 自動起動：Windowsサービス化（復旧アクションで自動再起動）、またはログオン時タスク＋失敗時再起動。
-- panic時：ワーカーループを `catch_unwind` で囲み、ログに記録して内部リスタート。サービスの復旧設定を外側の安全網とする。
-- エラーはユーザーに一切通知しない（ダイアログ・通知・コンソール全て無し）。ファイルログのみ。
+- 自動起動：ユーザーのセッションで動くタスク（`sender/scripts/install.ps1`）。1分ごとに起動を試み、動作中なら何もしない。Windowsサービスはデスクトップを取得できないので使わない。
+- panic時：ワーカーループを `catch_unwind` で囲み、ログに記録して内部リスタート。上のタスクを外側の安全網とする。
+- エラーはユーザーに一切通知しない（ダイアログ・通知・コンソール全て無し）。ファイルログのみ（`%LOCALAPPDATA%\remote-view\logs`）。
 - 回線断・グローバルIP変更：RPiへの再登録を指数バックオフでリトライ。
 
 ## 設定ファイル（環境固有の値）
@@ -111,6 +111,7 @@
     protocol.md          シグナリング/制御メッセージのスキーマ（Sprint 0で作成）
     protocol-examples.json  両実装のテストが読む共有サンプル
     deploy-signaling.md  RPi へのデプロイ手順（systemd / Cloudflare Tunnel）
+    install-sender.md    送信側 PC への常駐手順
   protocol/              Rust 共通crate（メッセージ型。signaling と sender が使う）
   signaling/             Rust (aarch64 Linux / RPi)
   sender/                Rust (Windows x86_64)
