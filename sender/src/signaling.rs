@@ -12,7 +12,7 @@ use tokio::{
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 use crate::{
-    config::Config,
+    config::{self, Config},
     session::{self, SessionInput},
 };
 
@@ -23,9 +23,11 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(75);
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 
-pub async fn run(config: Config) {
+pub async fn run() {
     let mut backoff = MIN_BACKOFF;
     loop {
+        // 接続のたびに読むので、設定ファイルの修正は再起動しなくても反映される。
+        let config = config::wait_until_valid().await;
         if let Err(e) = connect(&config, &mut backoff).await {
             tracing::warn!("signaling: {e:#}");
         }

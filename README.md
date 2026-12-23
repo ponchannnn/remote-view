@@ -12,6 +12,7 @@
 - 設計方針：[CLAUDE.md](CLAUDE.md)
 - 作業計画：[docs/sprints.md](docs/sprints.md)
 - signaling のデプロイ：[docs/deploy-signaling.md](docs/deploy-signaling.md)
+- sender の常駐：[docs/install-sender.md](docs/install-sender.md)
 - メッセージ仕様：[docs/protocol.md](docs/protocol.md)
 
 ## sender のビルド準備（初回のみ）
