@@ -1,0 +1,36 @@
+{
+  "signaling": [
+    { "type": "register", "protocolVersion": 1, "role": "sender", "id": "main-pc", "name": "メインPC", "token": "example-token" },
+    { "type": "register", "protocolVersion": 1, "role": "receiver", "id": "laptop", "token": "example-token" },
+    { "type": "registered", "id": "main-pc" },
+    { "type": "sender-list", "senders": [{ "id": "main-pc", "name": "メインPC" }, { "id": "sub-pc" }] },
+    { "type": "connect-request", "senderId": "main-pc" },
+    { "type": "connect-request", "senderId": "main-pc", "sessionId": "s-1" },
+    { "type": "offer", "sessionId": "s-1", "sdp": "v=0\r\n" },
+    { "type": "answer", "sessionId": "s-1", "sdp": "v=0\r\n" },
+    {
+      "type": "ice-candidate",
+      "sessionId": "s-1",
+      "candidate": {
+        "candidate": "candidate:1 1 udp 2130706431 192.0.2.1 50000 typ host",
+        "sdpMid": "0",
+        "sdpMLineIndex": 0,
+        "usernameFragment": "abcd"
+      }
+    },
+    { "type": "ice-candidate", "sessionId": "s-1", "candidate": { "candidate": "" } },
+    { "type": "session-closed", "sessionId": "s-1", "reason": "peer disconnected" },
+    { "type": "error", "code": "unauthorized", "message": "invalid token" },
+    { "type": "error", "code": "unsupported-version", "message": "expected 1" },
+    { "type": "error", "code": "bad-message", "message": "invalid JSON" },
+    { "type": "error", "code": "sender-not-found", "message": "main-pc is offline" },
+    { "type": "error", "code": "session-not-found", "message": "unknown session", "sessionId": "s-1" }
+  ],
+  "control": [
+    { "type": "set-config", "requestId": "r-1", "bitrate": 8000000 },
+    { "type": "set-config", "requestId": "r-2", "monitor": "1", "width": 1920, "height": 1080, "fps": 60, "bitrate": 12000000, "codec": "h264" },
+    { "type": "config-state", "monitor": "1", "width": 1920, "height": 1080, "fps": 60, "bitrate": 12000000, "codec": "vp8" },
+    { "type": "config-state", "requestId": "r-2", "monitor": "1", "width": 1920, "height": 1080, "fps": 60, "bitrate": 12000000, "codec": "vp9", "error": "unknown monitor" },
+    { "type": "monitor-list", "monitors": [{ "id": "1", "name": "DISPLAY1", "width": 2560, "height": 1440, "primary": true }] }
+  ]
+}
