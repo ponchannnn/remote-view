@@ -22,3 +22,6 @@ logs/
 .DS_Store
 Thumbs.db
 .claude/settings.local.json
+
+# scripts/setup-ffmpeg.ps1 が取得する FFmpeg
+sender/vendor/

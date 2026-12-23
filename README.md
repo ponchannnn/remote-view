@@ -14,6 +14,15 @@
 - signaling のデプロイ：[docs/deploy-signaling.md](docs/deploy-signaling.md)
 - メッセージ仕様：[docs/protocol.md](docs/protocol.md)
 
+## sender のビルド準備（初回のみ）
+
+```powershell
+winget install --id LLVM.LLVM --exact   # FFmpeg のバインディング生成に使う libclang
+powershell -ExecutionPolicy Bypass -File sender\scripts\setup-ffmpeg.ps1
+```
+
+2つ目のコマンドは、バージョンを固定した FFmpeg（NVENC / libopus 有効、LGPL 共有版）を `sender/vendor/ffmpeg` に取得する。必要な DLL はビルド時に実行ファイルの隣へコピーされる。
+
 ## 開発フロー
 
 `main` へは直接 push せず、必ずブランチから PR を出してマージする。
