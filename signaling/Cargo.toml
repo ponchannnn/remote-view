@@ -5,3 +5,15 @@ edition = "2021"
 publish = false
 
 [dependencies]
+axum = { version = "0.8.9", features = ["ws"] }
+remote-view-protocol = { path = "../protocol" }
+serde_json = "1.0.157"
+subtle = "2.6.1"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+tracing = "0.1.45"
+tracing-subscriber = "0.3.24"
+uuid = { version = "1.30.0", features = ["v4"] }
+
+[dev-dependencies]
+futures-util = "0.3.34"
+tokio-tungstenite = "0.30.0"

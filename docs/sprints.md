@@ -22,12 +22,12 @@
 ## Sprint 1 — シグナリングサーバー（RPi）
 **目的：** RPiが presence 管理と握手中継をできる。
 
-- [ ] `tokio` + `axum` でWebSocketサーバー
-- [ ] token認証（未認証は接続拒否）
-- [ ] presence レジストリ（接続中の sender を id で管理、切断で除去）
-- [ ] receiver からの `connect-request` を対象 sender へルーティング
-- [ ] `offer` / `answer` / `ice-candidate` を双方向に中継
-- [ ] systemd unit ファイル（Pi常駐用）とクロスコンパイル手順（`aarch64-unknown-linux-gnu`）をdocsに
+- [x] `tokio` + `axum` でWebSocketサーバー
+- [x] token認証（未認証は接続拒否）
+- [x] presence レジストリ（接続中の sender を id で管理、切断で除去）
+- [x] receiver からの `connect-request` を対象 sender へルーティング
+- [x] `offer` / `answer` / `ice-candidate` を双方向に中継
+- [x] systemd unit ファイル（Pi常駐用）とクロスコンパイル手順（`aarch64-unknown-linux-gnu`）をdocsに
 
 **完了条件：** 2つのダミーWSクライアント（wscat等）で登録→接続要求→メッセージ往復が中継される。
 
