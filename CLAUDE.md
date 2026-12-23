@@ -48,7 +48,10 @@
 ### sender（Windows / `sender/`）— ここを最軽量に
 - Rust。`#![windows_subsystem = "windows"]` でコンソールウィンドウを出さない。ウィンドウもトレイアイコンも持たない完全ヘッドレス。
 - 画面キャプチャ：`windows-capture`（Windows.Graphics.Capture ベース）。GPUテクスチャのまま扱い、CPU-GPUコピーを最小化。マルチモニタ対応（キャプチャ対象をモニタ単位で切替）。
-- 音声：`wasapi`（システム音のループバック録音、PCM取得）。
+- 音声：`wasapi` で2系統を取得し、別々のトラックで送る。
+  - Windowsの音声：出力デバイスのループバック録音。
+  - マイク：視聴開始で自動的にON、視聴終了で必ず閉じる（視聴していない間は開かない）。Windows標準のマイク使用中表示は隠さない。
+  - どちらも受信側からデバイス選択・OFFができる。
 - 映像エンコード：**NVENC**。`ffmpeg-next`（libav経由で `h264_nvenc`）。CPUはほぼ使わない。
 - 音声エンコード：PCM → **Opus**（`audiopus` / libopus）。WebRTCの音声はOpus固定。軽いのでCPUでよい。
 - WebRTC：`webrtc`（webrtc-rs）。`TrackLocalStaticSample` にエンコード済みH.264サンプルを流す。音声も同様。制御用DataChannelを1本持つ。
@@ -59,7 +62,7 @@
 - **JavaScript で書く**（TypeScriptは開発者が深くないため、使うなら最小限に留める）。
 - Electron（Chromium）内蔵のWebRTCで受信。デコード（NVDEC）・描画は `<video>` に挿すだけでChromiumが自動処理。自前デコーダは書かない。
 - RPiへWebSocket接続し、token入力/ペアリングで対象senderを選択。
-- 設定UI：モニタ選択、解像度、FPS、ビットレート、コーデックを操作でき、変更を DataChannel 経由で送信側へ送る。送信側から現在の設定状態・利用可能モニタ一覧を受け取って表示。
+- 設定UI：モニタ選択、解像度、FPS、ビットレート、コーデック、Windowsの音声（出力デバイス）、マイクを操作でき、変更を DataChannel 経由で送信側へ送る。送信側から現在の設定状態・利用可能モニタ一覧を受け取って表示。
 - 専用アプリとして配布（`electron-builder`）。
 
 ## コーデックの制約（必読）
@@ -71,6 +74,7 @@
 ## 認証・セキュリティ
 - 公開エンドポイント（RPi）になるので、RPiのWebSocketサーバーは token 認証必須。未認証クライアントの握手中継は拒否。
 - sender/receiver のペアリングは事前共有トークン方式。第三者が勝手に視聴できないこと。
+- RPiの公開は **Cloudflare Tunnel**（ポート開放不要、TLSはCloudflareが終端）。signalingは `127.0.0.1` のみで待ち受ける。
 - STUN は公開サーバー（`stun:stun.l.google.com:19302`）。対称NAT同士で直結不可の場合に備え、TURNは後続スプリントで任意追加（自前 or 有料）。
 
 ## 常駐・耐障害（sender）
@@ -78,6 +82,12 @@
 - panic時：ワーカーループを `catch_unwind` で囲み、ログに記録して内部リスタート。サービスの復旧設定を外側の安全網とする。
 - エラーはユーザーに一切通知しない（ダイアログ・通知・コンソール全て無し）。ファイルログのみ。
 - 回線断・グローバルIP変更：RPiへの再登録を指数バックオフでリトライ。
+
+## 自動更新
+- 配布は GitHub Releases。バージョンは git tag（`vX.Y.Z`）に揃える。
+- sender：定期的に確認し、**自動で**更新して再起動する。視聴中は適用せず、終わってから行う。通知は出さない。
+- receiver：更新があれば「更新」ボタンを表示し、**押されたときだけ**更新する。
+- 自動実行されるため、適用前に必ず署名を検証する。新版が起動に失敗したら旧版へ戻す。
 
 ## リポジトリ構成
 ```
@@ -87,6 +97,7 @@
     sprints.md           スプリント分割（作業はこの順で進める）
     protocol.md          シグナリング/制御メッセージのスキーマ（Sprint 0で作成）
     protocol-examples.json  両実装のテストが読む共有サンプル
+  protocol/              Rust 共通crate（メッセージ型。signaling と sender が使う）
   signaling/             Rust (aarch64 Linux / RPi)
   sender/                Rust (Windows x86_64)
   receiver/              Electron (JavaScript)
@@ -94,7 +105,7 @@
 
 ## プロトコル方針
 - シグナリング（WebSocket/JSON）と 制御（DataChannel/JSON）のメッセージ型を `docs/protocol.md` に一元定義。
-- senderはRust(serde構造体)、receiverはJS(プレーンオブジェクト)で**同じスキーマを手動ミラー**する（JSとRustでcrate共有はしない）。スキーマ変更時は両側とprotocol.mdを必ず揃える。
+- Rust側は `protocol/` crate（serde構造体、senderとsignalingで共有）、receiverはJS(プレーンオブジェクト)で**同じスキーマを手動ミラー**する（JSとRustでcrate共有はしない）。スキーマ変更時は両側とprotocol.mdを必ず揃える。
 
 ## ビルド/実行
 - signaling：`cd signaling && cargo run`（Pi上）。本番は systemd unit。

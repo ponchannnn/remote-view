@@ -28,9 +28,14 @@
   ],
   "control": [
     { "type": "set-config", "requestId": "r-1", "bitrate": 8000000 },
-    { "type": "set-config", "requestId": "r-2", "monitor": "1", "width": 1920, "height": 1080, "fps": 60, "bitrate": 12000000, "codec": "h264" },
-    { "type": "config-state", "monitor": "1", "width": 1920, "height": 1080, "fps": 60, "bitrate": 12000000, "codec": "vp8" },
-    { "type": "config-state", "requestId": "r-2", "monitor": "1", "width": 1920, "height": 1080, "fps": 60, "bitrate": 12000000, "codec": "vp9", "error": "unknown monitor" },
-    { "type": "monitor-list", "monitors": [{ "id": "1", "name": "DISPLAY1", "width": 2560, "height": 1440, "primary": true }] }
+    { "type": "set-config", "requestId": "r-2", "monitor": "1", "width": 1920, "height": 1080, "fps": 60, "bitrate": 12000000, "codec": "h264", "systemAudio": "off", "mic": "{0.0.1.00000000}.{mic}" },
+    { "type": "config-state", "monitor": "1", "width": 1920, "height": 1080, "fps": 60, "bitrate": 12000000, "codec": "vp8", "systemAudio": "default", "mic": "default" },
+    { "type": "config-state", "requestId": "r-2", "monitor": "1", "width": 1920, "height": 1080, "fps": 60, "bitrate": 12000000, "codec": "vp9", "systemAudio": "default", "mic": "off", "error": "unknown monitor" },
+    { "type": "monitor-list", "monitors": [{ "id": "1", "name": "DISPLAY1", "width": 2560, "height": 1440, "primary": true }] },
+    {
+      "type": "audio-device-list",
+      "outputs": [{ "id": "{0.0.0.00000000}.{speaker}", "name": "スピーカー", "default": true }],
+      "inputs": [{ "id": "{0.0.1.00000000}.{mic}", "name": "マイク", "default": false }]
+    }
   ]
 }

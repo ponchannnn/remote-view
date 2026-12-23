@@ -4,11 +4,11 @@
 
 | 実装 | 場所 |
 |---|---|
-| sender (Rust / serde) | `sender/src/protocol.rs` |
+| sender・signaling (Rust / serde) | `protocol/src/lib.rs`（共通 crate） |
 | receiver (JS) | `receiver/src/protocol.js` |
 | 共有サンプル | `docs/protocol-examples.json` |
 
-スキーマを変えるときは上の3つと本書を必ず同時に更新する。`protocol-examples.json` は sender と receiver 双方のテストが読み込み、全メッセージ型が解釈できることを検証する（片側だけの変更はテストで落ちる）。
+スキーマを変えるときは上の3つと本書を必ず同時に更新する。`protocol-examples.json` は Rust と JS 双方のテストが読み込み、全メッセージ型が解釈できることを検証する（片側だけの変更はテストで落ちる）。
 
 ## 共通ルール
 
@@ -19,16 +19,18 @@
 
 ## 1. シグナリング（WebSocket）
 
-エンドポイント：`/ws`。インターネット越しでは token と SDP が平文で流れないよう `wss://` を使う（TLS 終端の方法は Sprint 1 で決める）。
+エンドポイント：`/ws`。1メッセージは最大 256 KiB。インターネット越しでは token と SDP が平文で流れないよう `wss://` を使う（TLS は Cloudflare Tunnel が終端する）。
 
 ### 1.1 認証
 
 1. 接続後、クライアントは**最初のメッセージとして** `register` を送り、事前共有 token を渡す。sender も receiver も同じ。
 2. 成功すればサーバーは `registered` を返す。
 3. token 不一致なら `error`（`unauthorized`）を返して切断する。5秒以内に `register` が来ない場合も切断する。
-4. `registered` になるまで、他のメッセージは一切処理も中継もしない。
+4. `registered` になるまで、他のメッセージは一切処理も中継もしない（不正なメッセージも含め、エラーを返して切断する）。
 
 token は URL のクエリに載せない（アクセスログやプロキシに残るため）。ブラウザの WebSocket API は任意のヘッダを付けられないので、最初のメッセージで渡す方式に統一する。token はログに出力しない。
+
+**生存確認**：サーバーは30秒ごとに WebSocket の Ping を送り、75秒間何も受信しなければ切断する。sender も75秒間何も受信しなければ切断とみなして再接続する（無通信の接続が経路上で切られるのを防ぎ、回線断にも気づけるようにする）。
 
 ### 1.2 接続シーケンス
 
@@ -121,7 +123,7 @@ receiver の登録直後と、sender の増減時に送る。
 |---|---|---|
 | `unauthorized` | token 不一致、または未登録のまま他のメッセージを送った | する |
 | `unsupported-version` | `protocolVersion` が非対応 | する |
-| `bad-message` | JSON やスキーマが不正 | しない |
+| `bad-message` | JSON やスキーマが不正、またはその role では送れないメッセージ | しない（登録前はする） |
 | `sender-not-found` | 対象 sender が未接続 | しない |
 | `session-not-found` | 存在しない、または当事者でない `sessionId` | しない |
 
@@ -129,7 +131,7 @@ receiver の登録直後と、sender の増減時に送る。
 
 sender が Offer を作る前に、label `control`・ordered・reliable で1本作る。
 
-チャネルが開いたら sender は `monitor-list`、`config-state` の順に送る。以後は変化のたびに送る。
+チャネルが開いたら sender は `monitor-list`、`audio-device-list`、`config-state` の順に送る。以後は変化のたびに送る。
 
 #### `set-config`（receiver → sender）
 **変更したい項目だけ**を送る部分更新。省略した項目は現状維持。
@@ -141,6 +143,13 @@ sender が Offer を作る前に、label `control`・ordered・reliable で1本�
 | `fps` | integer | 任意 | |
 | `bitrate` | integer | 任意 | 映像の目標ビットレート(**bps**) |
 | `codec` | `"h264"` \| `"vp8"` \| `"vp9"` | 任意 | 既定は `h264` |
+| `systemAudio` | 音声ソース | 任意 | 送る Windows の音声（出力デバイスのループバック） |
+| `mic` | 音声ソース | 任意 | 送るマイク（入力デバイス） |
+
+**音声ソース**は次のいずれかの文字列。
+- `"off"`：送らない（デバイスも開かない）
+- `"default"`：Windows の既定デバイス。既定が変われば追従する
+- `audio-device-list` の `id`：そのデバイスに固定
 
 #### `config-state`（sender → receiver）
 現在**実際に適用されている**設定の全量。`set-config` には成否を問わず必ずこれを1回返す。
@@ -152,6 +161,7 @@ sender が Offer を作る前に、label `control`・ordered・reliable で1本�
 | `fps` | integer | ✓ | |
 | `bitrate` | integer | ✓ | bps |
 | `codec` | 同上 | ✓ | |
+| `systemAudio` / `mic` | 音声ソース | ✓ | 視聴開始時はどちらも `"default"`。該当デバイスがなければ `"off"` |
 | `error` | string | 任意 | 適用に失敗した理由。このとき他の項目は変更前の値 |
 
 #### `monitor-list`（sender → receiver）
@@ -165,3 +175,28 @@ sender が Offer を作る前に、label `control`・ordered・reliable で1本�
 | `name` | string | ✓ |
 | `width` / `height` | integer | ✓ |
 | `primary` | boolean | ✓ |
+
+#### `audio-device-list`（sender → receiver）
+| フィールド | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `outputs` | 下表の配列 | ✓ | `systemAudio` の選択肢 |
+| `inputs` | 下表の配列 | ✓ | `mic` の選択肢 |
+
+| 配列要素 | 型 | 必須 | 説明 |
+|---|---|---|---|
+| `id` | string | ✓ | WASAPI のデバイスID |
+| `name` | string | ✓ | |
+| `default` | boolean | ✓ | 現在の既定デバイスか |
+
+## 3. メディアトラック
+
+Windows の音声とマイクはミックスせず、**別々の Opus トラック**で送る（receiver で個別に音量調整・ミュートできるようにするため）。receiver は MediaStream の ID で見分ける。
+
+| MediaStream ID | トラック |
+|---|---|
+| `screen` | 映像 + Windows の音声 |
+| `mic` | マイク |
+
+音声ソースが `"off"` でもトラック自体は残し、サンプルの送出だけを止める（切替時の再ネゴシエーションを避ける）。
+
+マイクは**視聴中だけ**開き、視聴が終われば必ず閉じる。
