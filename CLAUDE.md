@@ -86,6 +86,7 @@
   docs/
     sprints.md           スプリント分割（作業はこの順で進める）
     protocol.md          シグナリング/制御メッセージのスキーマ（Sprint 0で作成）
+    protocol-examples.json  両実装のテストが読む共有サンプル
   signaling/             Rust (aarch64 Linux / RPi)
   sender/                Rust (Windows x86_64)
   receiver/              Electron (JavaScript)
