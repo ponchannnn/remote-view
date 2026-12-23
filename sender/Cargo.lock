@@ -1384,6 +1384,7 @@ dependencies = [
  "bytes",
  "ffmpeg-next",
  "futures-util",
+ "libc",
  "rand",
  "remote-view-protocol",
  "rtc",

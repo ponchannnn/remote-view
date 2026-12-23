@@ -1,3 +1,4 @@
+import { StreamSettings } from './stream-settings.js';
 import { SignalingClient } from './signaling.js';
 import { ViewerSession } from './viewer-session.js';
 
@@ -25,7 +26,6 @@ const $ = (id) => document.getElementById(id);
 let signaling = null;
 let session = null;
 let offerTimer = null;
-let lastRequest = null;
 
 function showView(id) {
   for (const view of document.querySelectorAll('main > section')) {
@@ -133,15 +133,22 @@ function startSession(offer) {
       $('p2p-status').textContent = P2P_STATUS[state];
     },
     onControlOpen: () => {
-      $('ping').disabled = false;
+      $('toggle-settings').disabled = false;
     },
-    onControl: handleControl,
+    onControl: (message) => {
+      streamSettings.receive(message);
+      if (message.type === 'config-state') {
+        const { width, height, fps, codec } = message;
+        $('control-status').textContent = `${width}×${height} ${fps}fps ${codec}`;
+      }
+    },
     onEnd: () => {
       session = null;
-      lastRequest = null;
       $('video').srcObject = null;
       $('mic').srcObject = null;
-      $('ping').disabled = true;
+      streamSettings.reset();
+      $('toggle-settings').disabled = true;
+      toggleStreamSettings(false);
       $('control-status').textContent = '';
       showNotice(lastState === 'failed' ? P2P_STATUS.failed : P2P_STATUS.closed);
       showView('senders');
@@ -149,25 +156,26 @@ function startSession(offer) {
   });
 }
 
-function handleControl(message) {
-  if (message.type !== 'config-state') return;
-  const { width, height, fps, codec, requestId } = message;
-  let text = `${width}×${height} ${fps}fps ${codec}`;
-  if (requestId && requestId === lastRequest?.id) {
-    text += `（応答 ${Math.round(performance.now() - lastRequest.sentAt)}ms）`;
-  }
-  $('control-status').textContent = text;
+const streamSettings = new StreamSettings({
+  form: $('stream-settings'),
+  errorOutput: $('settings-error'),
+  systemPlayer: $('video'),
+  micPlayer: $('mic'),
+  send: (message) => session?.sendControl(message),
+});
+
+function toggleStreamSettings(open) {
+  $('stream-settings').hidden = !open;
+  $('toggle-settings').setAttribute('aria-expanded', String(open));
 }
+
+$('toggle-settings').addEventListener('click', () => {
+  toggleStreamSettings($('stream-settings').hidden);
+});
 
 $('stop').addEventListener('click', () => {
   if (session) session.close();
   else cancelRequest('');
-});
-
-// 変更なしの set-config を送り、制御チャネルの往復を確認する。
-$('ping').addEventListener('click', () => {
-  lastRequest = { id: crypto.randomUUID(), sentAt: performance.now() };
-  session?.sendControl({ type: 'set-config', requestId: lastRequest.id });
 });
 
 // ウィンドウを閉じたとき、sender がタイムアウトを待たずに終われるようにする。

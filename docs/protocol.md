@@ -161,7 +161,7 @@ sender が Offer を作る前に、label `control`・ordered・reliable で1本�
 | `fps` | integer | ✓ | |
 | `bitrate` | integer | ✓ | bps |
 | `codec` | 同上 | ✓ | |
-| `systemAudio` / `mic` | 音声ソース | ✓ | 視聴開始時はどちらも `"default"`。該当デバイスがなければ `"off"` |
+| `systemAudio` / `mic` | 音声ソース | ✓ | 視聴開始時はどちらも `"default"`。該当デバイスがなければ、つながるまで無音 |
 | `error` | string | 任意 | 適用に失敗した理由。このとき他の項目は変更前の値 |
 
 #### `monitor-list`（sender → receiver）

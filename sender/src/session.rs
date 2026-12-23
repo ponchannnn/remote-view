@@ -3,26 +3,31 @@
 use std::{sync::Arc, time::Duration};
 
 use anyhow::{bail, Context, Result};
-use remote_view_protocol::{IceCandidateInit, SignalingMessage, CONTROL_CHANNEL_LABEL};
+use remote_view_protocol::{
+    Codec, IceCandidateInit, SignalingMessage, AUDIO_DEFAULT, CONTROL_CHANNEL_LABEL,
+};
 use rtc::{
     interceptor::{Registry, Slot},
     rtp_transceiver::rtp_sender::{RTCRtpCodec, RTCRtpCodecParameters, RtpCodecKind},
 };
-use tokio::{sync::mpsc, task::JoinSet, time::Instant};
+use tokio::{
+    sync::{mpsc, watch},
+    task::JoinSet,
+    time::Instant,
+};
 use webrtc::peer_connection::{
     register_default_interceptors, MediaEngine, PeerConnection, PeerConnectionBuilder,
     PeerConnectionEventHandler, RTCConfigurationBuilder, RTCIceCandidateInit, RTCIceServer,
     RTCPeerConnectionIceEvent, RTCPeerConnectionState, RTCSessionDescription,
 };
-use webrtc::rtp_transceiver::RtpSender;
-use windows_capture::monitor::Monitor;
 
 use crate::{
     audio::{self, EncodedAudio, Source},
-    control,
+    control::{self, AudioSelection},
     keyframe_requests::KeyframeRequests,
     media_track::MediaTrack,
-    video::{self, EncodedFrame, VideoControl, VideoSettings},
+    monitors,
+    video::{self, EncodedFrame, VideoControl, VideoSettings, VideoState},
 };
 
 const STUN_SERVER: &str = "stun:stun.l.google.com:19302";
@@ -87,14 +92,16 @@ async fn serve(
     signaling: mpsc::UnboundedSender<SignalingMessage>,
     inputs: mpsc::UnboundedReceiver<SessionInput>,
 ) -> Result<()> {
-    let codec = h264_codec();
     let mut media_engine = MediaEngine::default();
-    media_engine.register_codec(codec.clone(), RtpCodecKind::Video)?;
-    media_engine.register_codec(opus_codec(), RtpCodecKind::Audio)?;
-    let video_control = VideoControl::default();
+    for codec in VIDEO_CODECS {
+        media_engine.register_codec(codec_parameters(codec), RtpCodecKind::Video)?;
+    }
+    media_engine.register_codec(opus_parameters(), RtpCodecKind::Audio)?;
+
+    let video = default_video()?;
     let registry = register_default_interceptors(Registry::new(), &mut media_engine)?.with(
         Slot::from(KEYFRAME_REQUESTS_SLOT),
-        KeyframeRequests::new(video_control.clone()),
+        KeyframeRequests::new(video.clone()),
     );
 
     let (events_tx, events) = mpsc::unbounded_channel();
@@ -115,39 +122,68 @@ async fn serve(
         .await
         .context("PeerConnection を作成できません")?;
 
-    let video = (codec.rtp_codec, video_control.clone());
-    let result = drive(&pc, video, session_id, signaling, inputs, events).await;
-    video_control.stop();
+    let result = drive(&pc, &video, session_id, signaling, inputs, events).await;
+    video.stop();
     if let Err(e) = pc.close().await {
         tracing::warn!("session {session_id}: close: {e}");
     }
     result
 }
 
+/// メインのモニタを、そのままの大きさで送る。
+fn default_video() -> Result<VideoControl> {
+    let monitor = monitors::list()?
+        .into_iter()
+        .find(|monitor| monitor.primary)
+        .context("モニタがありません")?;
+    let settings = VideoSettings {
+        monitor: monitor.id.clone(),
+        size: None,
+        fps: DEFAULT_FPS,
+        bitrate: DEFAULT_BITRATE,
+        codec: Codec::default(),
+    };
+    let state = VideoState {
+        monitor: monitor.id,
+        size: (monitor.width, monitor.height),
+        fps: settings.fps,
+        bitrate: settings.bitrate,
+        codec: settings.codec,
+    };
+    Ok(VideoControl::new(settings, state))
+}
+
 async fn drive(
     pc: &impl PeerConnection,
-    (codec, video_control): (RTCRtpCodec, VideoControl),
+    video: &VideoControl,
     session_id: &str,
     signaling: mpsc::UnboundedSender<SignalingMessage>,
     mut inputs: mpsc::UnboundedReceiver<SessionInput>,
     mut events: mpsc::UnboundedReceiver<Event>,
 ) -> Result<()> {
-    let settings = VideoSettings {
-        monitor: Monitor::primary().context("モニタがありません")?,
-        fps: DEFAULT_FPS,
-        bitrate: DEFAULT_BITRATE,
-    };
-    let opus = opus_codec().rtp_codec;
-    let video = add_track(pc, SCREEN_STREAM_ID, RtpCodecKind::Video, codec).await?;
-    let system_audio = add_track(pc, SCREEN_STREAM_ID, RtpCodecKind::Audio, opus.clone()).await?;
-    let mic = add_track(pc, MIC_STREAM_ID, RtpCodecKind::Audio, opus).await?;
+    let video_codecs = VIDEO_CODECS.map(codec_parameters);
+    let opus = [opus_parameters()];
+    let video_track = MediaTrack::new(SCREEN_STREAM_ID, RtpCodecKind::Video, &video_codecs)?;
+    let system_track = MediaTrack::new(SCREEN_STREAM_ID, RtpCodecKind::Audio, &opus)?;
+    let mic_track = MediaTrack::new(MIC_STREAM_ID, RtpCodecKind::Audio, &opus)?;
+    // 指定しないと、トラックの最初の1種類しか offer に載らない。
+    pc.add_transceiver_from_track(video_track.local(), None)
+        .await?
+        .set_codec_preferences(video_codecs.to_vec())
+        .await?;
+    pc.add_track(system_track.local()).await?;
+    pc.add_track(mic_track.local()).await?;
     // 接続したら配信タスクへ渡す。残っている間はまだ接続していない。
-    let mut tracks = Some((video, system_audio, mic));
+    let mut tracks = Some((video_track, system_track, mic_track));
+
+    let (system, system_selection) = watch::channel(AUDIO_DEFAULT.to_owned());
+    let (mic, mic_selection) = watch::channel(AUDIO_DEFAULT.to_owned());
     let channel = pc.create_data_channel(CONTROL_CHANNEL_LABEL, None).await?;
 
     // どれか1つでも終われば視聴終了。JoinSet を破棄すると残りも止まる。
     let mut tasks = JoinSet::new();
-    tasks.spawn(control::run(channel, settings.clone()));
+    let audio_selection = AudioSelection { system, mic };
+    tasks.spawn(control::run(channel, video.clone(), audio_selection));
 
     let offer = pc.create_offer(None).await?;
     let sdp = offer.sdp.clone();
@@ -186,17 +222,19 @@ async fn drive(
                     match state {
                         RTCPeerConnectionState::Connected => {
                             // 一時的な切断からの復帰では、配信は既に動いている。
-                            let Some((video, system_audio, mic)) = tracks.take() else {
+                            let Some((video_track, system_track, mic_track)) = tracks.take()
+                            else {
                                 continue;
                             };
                             let (frames_tx, frames) = mpsc::channel(FRAME_QUEUE_LEN);
-                            video::start(settings.clone(), video_control.clone(), frames_tx)?;
-                            tasks.spawn(send_video(video, frames));
-                            for (source, track) in
-                                [(Source::System, system_audio), (Source::Mic, mic)]
-                            {
+                            video::start(video.clone(), frames_tx)?;
+                            tasks.spawn(send_video(video_track, frames));
+                            for (source, selection, track) in [
+                                (Source::System, system_selection.clone(), system_track),
+                                (Source::Mic, mic_selection.clone(), mic_track),
+                            ] {
                                 let (audio_tx, audio) = mpsc::channel(AUDIO_QUEUE_LEN);
-                                audio::start(source, audio_tx)?;
+                                audio::start(source, selection, audio_tx)?;
                                 tasks.spawn(send_audio(track, audio));
                             }
                         }
@@ -214,22 +252,41 @@ async fn drive(
     }
 }
 
-fn h264_codec() -> RTCRtpCodecParameters {
-    RTCRtpCodecParameters {
-        rtp_codec: RTCRtpCodec {
-            mime_type: "video/H264".to_owned(),
-            clock_rate: 90_000,
-            channels: 0,
-            // High / level 5.2（4K 60fps まで）
-            sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640034"
-                .to_owned(),
-            rtcp_feedback: vec![],
-        },
-        payload_type: 102,
+/// 最初にすべて合意しておき、視聴中はペイロードタイプの切替だけでコーデックを変える。
+const VIDEO_CODECS: [Codec; 3] = [Codec::H264, Codec::Vp8, Codec::Vp9];
+const OPUS_PAYLOAD_TYPE: u8 = 111;
+
+fn payload_type(codec: Codec) -> u8 {
+    match codec {
+        Codec::H264 => 102,
+        Codec::Vp8 => 96,
+        Codec::Vp9 => 98,
     }
 }
 
-fn opus_codec() -> RTCRtpCodecParameters {
+fn codec_parameters(codec: Codec) -> RTCRtpCodecParameters {
+    let (mime_type, sdp_fmtp_line) = match codec {
+        // High / level 5.2（4K 60fps まで）
+        Codec::H264 => (
+            "video/H264",
+            "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640034",
+        ),
+        Codec::Vp8 => ("video/VP8", ""),
+        Codec::Vp9 => ("video/VP9", "profile-id=0"),
+    };
+    RTCRtpCodecParameters {
+        rtp_codec: RTCRtpCodec {
+            mime_type: mime_type.to_owned(),
+            clock_rate: 90_000,
+            channels: 0,
+            sdp_fmtp_line: sdp_fmtp_line.to_owned(),
+            rtcp_feedback: vec![],
+        },
+        payload_type: payload_type(codec),
+    }
+}
+
+fn opus_parameters() -> RTCRtpCodecParameters {
     RTCRtpCodecParameters {
         rtp_codec: RTCRtpCodec {
             mime_type: "audio/opus".to_owned(),
@@ -238,63 +295,24 @@ fn opus_codec() -> RTCRtpCodecParameters {
             sdp_fmtp_line: "minptime=10;stereo=1;sprop-stereo=1".to_owned(),
             rtcp_feedback: vec![],
         },
-        payload_type: 111,
+        payload_type: OPUS_PAYLOAD_TYPE,
     }
 }
 
-/// PeerConnection に追加済みのトラック。
-struct OutgoingTrack {
-    media: MediaTrack,
-    rtp_sender: Arc<dyn RtpSender>,
-}
-
-impl OutgoingTrack {
-    /// 合意されたペイロードタイプ。接続後に呼ぶ。
-    async fn payload_type(&self) -> Result<u8> {
-        let parameters = self.rtp_sender.get_parameters().await?;
-        let codec = parameters.rtp_parameters.codecs.first();
-        Ok(codec
-            .context("コーデックが合意されていません")?
-            .payload_type)
-    }
-}
-
-async fn add_track(
-    pc: &impl PeerConnection,
-    stream_id: &str,
-    kind: RtpCodecKind,
-    codec: RTCRtpCodec,
-) -> Result<OutgoingTrack> {
-    let media = MediaTrack::new(stream_id, kind, codec)?;
-    let rtp_sender = pc.add_track(media.local()).await?;
-    Ok(OutgoingTrack { media, rtp_sender })
-}
-
-/// エンコード済みフレームを送る。キャプチャが止まるとエラーで終わる。
-async fn send_video(
-    mut track: OutgoingTrack,
-    mut frames: mpsc::Receiver<EncodedFrame>,
-) -> Result<()> {
-    let payload_type = track.payload_type().await?;
+async fn send_video(mut track: MediaTrack, mut frames: mpsc::Receiver<EncodedFrame>) -> Result<()> {
     while let Some(frame) = frames.recv().await {
         track
-            .media
-            .write(&frame.data, frame.captured_at, payload_type)
+            .write(&frame.data, frame.captured_at, payload_type(frame.codec))
             .await?;
     }
     bail!("画面の配信が止まりました")
 }
 
-/// 音声を送る。音声だけが止まっても、映像の視聴は続ける。
-async fn send_audio(
-    mut track: OutgoingTrack,
-    mut audio: mpsc::Receiver<EncodedAudio>,
-) -> Result<()> {
-    let payload_type = track.payload_type().await?;
+/// 音声だけが止まっても、映像の視聴は続ける。
+async fn send_audio(mut track: MediaTrack, mut audio: mpsc::Receiver<EncodedAudio>) -> Result<()> {
     while let Some(chunk) = audio.recv().await {
         track
-            .media
-            .write(&chunk.data, chunk.captured_at, payload_type)
+            .write(&chunk.data, chunk.captured_at, OPUS_PAYLOAD_TYPE)
             .await?;
     }
     std::future::pending().await
