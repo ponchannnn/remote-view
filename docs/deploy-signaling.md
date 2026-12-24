@@ -56,6 +56,8 @@ curl http://127.0.0.1:8080/healthz   # ok
 | `REMOTE_VIEW_LISTEN` | | 待ち受けアドレス。既定は `127.0.0.1:8080` |
 
 - ログ：`journalctl -u remote-view-signaling -f`
+  - `session ...: Some("<receiver>") -> "<sender>"`：視聴の開始要求。覚えがなければ token を変える
+  - `registration rejected from "<IP アドレス>"`：認証の失敗
 - 更新：バイナリを差し替えて `sudo systemctl restart remote-view-signaling`
 - token の変更：env ファイルを書き換えて再起動し、sender と receiver の設定も変える
 
