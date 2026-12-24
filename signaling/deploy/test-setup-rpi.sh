@@ -222,6 +222,7 @@ ok 'cloudflared が起動しなければ設定を戻す'
 use_existing
 printf '[Service]\nExecStart=/bin/sleep infinity --token SECRET-TUNNEL-TOKEN\n' >/etc/systemd/system/cloudflared.service
 systemctl daemon-reload
+systemctl restart cloudflared
 (sleep 8; printf 'hostname: %s\n  service: http://localhost:18080\n' "$HOST" >"$T/dashboard") &
 (sleep 5; echo; sleep 30) | script -qefc "bash '$DEPLOY/setup-rpi.sh'" /dev/null >"$T/out" 2>&1 || fail '管理画面での運用'
 has 'localhost:18080'
