@@ -4,12 +4,5 @@
   "private": true,
   "description": "remote-view の受信側アプリ",
   "type": "module",
-  "main": "src/main.js",
-  "scripts": {
-    "start": "electron .",
-    "test": "node --test"
-  },
-  "devDependencies": {
-    "electron": "^45.8.2"
-  }
+  "main": "src/main.js"
 }
