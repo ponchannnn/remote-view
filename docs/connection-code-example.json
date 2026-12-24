@@ -1,0 +1,5 @@
+{
+  "signalingUrl": "wss://rv.example.com/ws",
+  "token": "0123456789abcdef0123456789abcdef",
+  "code": "rv1.d3NzOi8vcnYuZXhhbXBsZS5jb20vd3MKMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY.2d4f86e2"
+}

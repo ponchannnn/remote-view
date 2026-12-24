@@ -1,6 +1,9 @@
 ﻿# sender の常駐をやめ、インストールしたファイルを消す。設定ファイルとログは残す。
 param([string]$TaskName = 'remote-view-sender')
 $ErrorActionPreference = 'Stop'
+# 消すフォルダの中から実行されると、使用中になって消せない。
+Set-Location $env:TEMP
+[Environment]::CurrentDirectory = $env:TEMP
 
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\remote-view'
 if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
@@ -13,5 +16,6 @@ Get-Process -Name 'remote-view-launcher', 'remote-view-sender' -ErrorAction Sile
         Stop-Process -InputObject $_ -Force
         $_.WaitForExit()
     }
+Remove-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$TaskName" -Recurse -ErrorAction SilentlyContinue
 if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
 Write-Output 'アンインストールしました。設定ファイルとログは残しています。'

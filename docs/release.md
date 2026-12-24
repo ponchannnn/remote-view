@@ -12,7 +12,7 @@ git tag v0.2.0 && git push origin v0.2.0
 
 GitHub Actions がビルドして署名し、Release に載せる。tag と版が違えば失敗する。
 
-- Actions のビルドには `sender.toml` がないので、配布物に接続先や token は入らない。**手元で作った zip は token を含むことがあるため、Release に載せない。**
+- Actions のビルドには `sender.toml` がないので、配布物に接続先や token は入らない。**手元で作った exe と zip は token を含むことがあるため、Release に載せない。**
 - signaling は自動では更新されない。変えたときは [デプロイ手順](deploy-signaling.md) で差し替える。
 
 ## 各端末の動き
@@ -34,7 +34,7 @@ GitHub Actions がビルドして署名し、Release に載せる。tag と版�
 
 途中で電源が切れても、次の起動で続きから行う。経過は `%LOCALAPPDATA%\remote-view\logs\launcher.txt` に残る。
 
-launcher と、タスクの登録内容は自動では更新されない。変えたときは、新しい zip で `setup.cmd` を実行する。
+launcher と、タスクの登録内容は自動では更新されない。変えたときは、新しい `remote-view-sender-setup.exe` を実行する。
 
 ## 署名
 

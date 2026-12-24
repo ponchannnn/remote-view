@@ -13,6 +13,10 @@ path = "src/main.rs"
 name = "remote-view-launcher"
 path = "src/bin/launcher.rs"
 
+[[bin]]
+name = "remote-view-setup"
+path = "src/bin/setup.rs"
+
 [dependencies]
 anyhow = "1.0.105"
 async-trait = "0.1.92"

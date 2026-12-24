@@ -55,6 +55,16 @@ form {
   gap: 1rem;
 }
 
+.hint {
+  margin: 0;
+  color: #aaa;
+  font-size: 0.875rem;
+}
+
+details label {
+  margin-top: 0.75rem;
+}
+
 #sender-list {
   display: grid;
   gap: 0.5rem;
@@ -99,11 +109,13 @@ form {
   padding: 0;
 }
 
-#settings-error:empty {
+#settings-error:empty,
+#connection-error:empty {
   display: none;
 }
 
-#settings-error {
+#settings-error,
+#connection-error {
   margin: 0;
   color: #ff8a80;
 }

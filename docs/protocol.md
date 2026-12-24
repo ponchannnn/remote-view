@@ -25,6 +25,18 @@
 - 互換性のない変更では `protocolVersion` を上げる。**先に、新旧両方を受け入れる signaling をデプロイしてから**、sender と receiver を出す。
 - 順序を誤ってサーバーに `unsupported-version` で拒否されると、sender は登録できないので旧版に自動で戻る。receiver は、更新が必要なことを表示する。
 
+## 接続コード
+
+接続先 URL と token を1つにまとめた文字列。RPi のセットアップが作り、sender と receiver のセットアップで貼り付ける。**token と同じ秘密情報**として扱う。
+
+```
+rv1.<base64url("<URL>\n<token>")>.<SHA-256 の先頭8桁>
+```
+
+- base64url は末尾の `=` を付けない。SHA-256 は、エンコード前の内容から計算した16進数。コピー漏れを見つけるためのもので、改ざんは防がない。
+- 読む側は、空白と改行を無視する。
+- 見本：[connection-code-example.json](connection-code-example.json)
+
 ## 1. シグナリング（WebSocket）
 
 エンドポイント：`/ws`。1メッセージは最大 256 KiB。インターネット越しでは token と SDP が平文で流れないよう `wss://` を使う（TLS は Cloudflare Tunnel が終端する）。
