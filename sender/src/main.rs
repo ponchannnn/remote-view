@@ -14,12 +14,14 @@ mod session;
 mod signaling;
 mod video;
 
-use std::{panic::catch_unwind, time::Duration};
+use std::{net::UdpSocket, panic::catch_unwind, time::Duration};
 
 use windows::Win32::System::Diagnostics::Debug::{
     SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX,
 };
 
+/// ファイアウォールの確認画面を出すだけで終わる（scripts/install.ps1 が使う）。
+const REQUEST_FIREWALL_ARG: &str = "--request-firewall";
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 
 /// プロセスごと落ちたときは、タスクスケジューラが起動し直す（scripts/install.ps1）。
@@ -28,6 +30,9 @@ fn main() {
     unsafe {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX)
     };
+    if std::env::args().any(|arg| arg == REQUEST_FIREWALL_ARG) {
+        return request_firewall();
+    }
     logging::init();
     tracing::info!("起動しました (v{})", env!("CARGO_PKG_VERSION"));
     loop {
@@ -37,6 +42,15 @@ fn main() {
         }
         tracing::warn!("{}秒後に内部で再起動します", RESTART_DELAY.as_secs());
         std::thread::sleep(RESTART_DELAY);
+    }
+}
+
+/// Windows は、許可されていないプログラムが初めて待ち受けたときに確認画面を出す。
+/// 最初の視聴まで待たずに済むよう、WebRTC と同じ待ち受けを短時間だけ行う。
+fn request_firewall() {
+    if let Ok(socket) = UdpSocket::bind("0.0.0.0:0") {
+        let _ = socket.set_read_timeout(Some(Duration::from_secs(3)));
+        let _ = socket.recv(&mut [0; 1]);
     }
 }
 

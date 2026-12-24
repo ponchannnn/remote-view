@@ -151,7 +151,10 @@ fn run(
         let result = Capture::open(source, &selected).and_then(|capture| {
             tracing::info!("{}: {} を開きました", source.name(), capture.device_name);
             last_error.clear();
-            stream.forward(source, &selected, &selection, capture)
+            let result = stream.forward(source, &selected, &selection, capture);
+            // ここまでに capture は破棄され、デバイスは閉じている。
+            tracing::info!("{}: 閉じました", source.name());
+            result
         });
         if let Err(e) = result {
             // 同じ理由で失敗し続けても、ログは1回だけにする。
@@ -163,7 +166,6 @@ fn run(
             wait(REOPEN_INTERVAL);
         }
     }
-    tracing::info!("{}: 閉じました", source.name());
     Ok(())
 }
 

@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::{bail, Context, Result};
 use remote_view_protocol::{
-    Codec, IceCandidateInit, SignalingMessage, AUDIO_DEFAULT, CONTROL_CHANNEL_LABEL,
+    Codec, IceCandidateInit, SignalingMessage, AUDIO_DEFAULT, AUDIO_OFF, CONTROL_CHANNEL_LABEL,
 };
 use rtc::{
     interceptor::{Registry, Slot},
@@ -177,7 +177,8 @@ async fn drive(
     let mut tracks = Some((video_track, system_track, mic_track));
 
     let (system, system_selection) = watch::channel(AUDIO_DEFAULT.to_owned());
-    let (mic, mic_selection) = watch::channel(AUDIO_DEFAULT.to_owned());
+    // マイクは、receiver で選ばれるまで開かない。
+    let (mic, mic_selection) = watch::channel(AUDIO_OFF.to_owned());
     let channel = pc.create_data_channel(CONTROL_CHANNEL_LABEL, None).await?;
 
     // どれか1つでも終われば視聴終了。JoinSet を破棄すると残りも止まる。

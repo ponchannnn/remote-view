@@ -161,7 +161,7 @@ sender が Offer を作る前に、label `control`・ordered・reliable で1本�
 | `fps` | integer | ✓ | |
 | `bitrate` | integer | ✓ | bps |
 | `codec` | 同上 | ✓ | |
-| `systemAudio` / `mic` | 音声ソース | ✓ | 視聴開始時はどちらも `"default"`。該当デバイスがなければ、つながるまで無音 |
+| `systemAudio` / `mic` | 音声ソース | ✓ | 視聴開始時は `systemAudio` が `"default"`、`mic` が `"off"`。該当デバイスがなければ、つながるまで無音 |
 | `error` | string | 任意 | 適用に失敗した理由。このとき他の項目は変更前の値 |
 
 #### `monitor-list`（sender → receiver）
@@ -199,4 +199,4 @@ Windows の音声とマイクはミックスせず、**別々の Opus トラッ�
 
 音声ソースが `"off"` でもトラック自体は残し、サンプルの送出だけを止める（切替時の再ネゴシエーションを避ける）。
 
-マイクは**視聴中だけ**開き、視聴が終われば必ず閉じる。
+マイクは receiver で選ばれたときだけ開き、`"off"` にするか視聴が終われば必ず閉じる。
