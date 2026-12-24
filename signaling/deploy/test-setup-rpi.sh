@@ -23,7 +23,7 @@ fail() {
 ok() { echo "ok - $1"; }
 has() { grep -qF -- "$1" "$T/out" || fail "出力に「$1」がない"; }
 lacks() { ! grep -qF -- "$1" "$T/out" || fail "出力に「$1」がある"; }
-setup() { bash -s -- "$@" <"$DEPLOY/setup-rpi.sh" >"$T/out" 2>&1; }
+setup() { timeout 90 bash -s -- "$@" <"$DEPLOY/setup-rpi.sh" >"$T/out" 2>&1; }
 setup_fails() { ! setup "$@" || fail '失敗するはずが成功した'; }
 code() { grep -m1 '^rv1\.' "$T/out"; }
 token() { sed -n 's/^REMOTE_VIEW_TOKEN=//p' "$ENV_FILE"; }
@@ -105,6 +105,7 @@ has "--config $CONFIG"
 timeout 20 "$REAL" service uninstall >/dev/null 2>&1 || true
 rm -rf /etc/cloudflared /etc/systemd/system/cloudflared*
 systemctl daemon-reload
+time curl -sv --max-time 10 --doh-url https://1.1.1.1/dns-query --insecure --connect-to ::127.0.0.1:18943 "https://$HOST/healthz" || true
 ok 'cloudflared を導入でき、オプションが通る'
 
 cat >/usr/local/bin/cloudflared <<STUB

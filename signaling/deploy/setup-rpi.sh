@@ -115,9 +115,9 @@ is_healthy() {
 }
 
 wait_until() {
-    local seconds=$1
+    local deadline=$((SECONDS + $1))
     shift
-    for ((; seconds > 0; seconds--)); do
+    while ((SECONDS < deadline)); do
         "$@" && return
         sleep 1
     done
