@@ -13,7 +13,8 @@ git tag v0.2.0 && git push origin v0.2.0
 GitHub Actions がビルドして署名し、Release に載せる。tag と版が違えば失敗する。
 
 - Actions のビルドには `sender.toml` がないので、配布物に接続先や token は入らない。**手元で作った exe と zip は token を含むことがあるため、Release に載せない。**
-- signaling は自動では更新されない。変えたときは [デプロイ手順](deploy-signaling.md) で差し替える。
+- signaling は自動では更新されない。変えたときは、RPi で[セットアップ](deploy-signaling.md)をもう一度実行する。
+- `setup-rpi.sh` は PR ごとに ARM の Linux で試験する（`test-setup-rpi.yml`）。
 
 ## 各端末の動き
 
@@ -41,7 +42,7 @@ launcher と、タスクの登録内容は自動では更新されない。変�
 `update.json` に版と各ファイルの SHA-256 を書き、Ed25519 で署名する。各端末は組み込みの公開鍵で検証し、今より新しい版だけを受け入れる。Release を書き換えられても、秘密鍵がなければ更新は適用されない。
 
 - 秘密鍵は、GitHub の `release` 環境の secret `UPDATE_SIGNING_KEY` にある。`v*` の tag で動く workflow だけが読める。GitHub から取り出すことはできないため、**控えをリポジトリの外に保管する**
-- 秘密鍵をなくすと、既存の端末は自動更新できなくなる。漏れたときも含め、新しい鍵を作って `sender/src/update.rs` と `receiver/src/updater.js` の公開鍵、`docs/update-example/` を差し替え、各端末に手動で入れ直す
+- 秘密鍵をなくすと、既存の端末は自動更新できなくなる。漏れたときも含め、新しい鍵を作って `sender/src/update.rs`、`receiver/src/updater.js`、`signaling/deploy/setup-rpi.sh` の公開鍵、`docs/update-example/` を差し替え、各端末に手動で入れ直す
 
 ## 片側だけ新しくなったとき
 

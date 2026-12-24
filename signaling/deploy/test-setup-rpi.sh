@@ -2,6 +2,7 @@
 # setup-rpi.sh の試験。/etc や systemd を書き換えるので、使い捨ての環境（GitHub Actions）だけで動かす。
 #
 # サーバーと systemd は本物。Cloudflare にログインが要る操作だけ、偽の cloudflared に置き換える。
+# shellcheck disable=SC2015 # fail は必ず終了するので、A && B || fail でよい
 set -euo pipefail
 [ -n "${CI:-}" ] || { echo 'GitHub Actions で実行してください' >&2; exit 1; }
 

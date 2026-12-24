@@ -202,7 +202,7 @@ TEXT
 
 # 端末のユーザーで設定していることもあるので、その場所も探す。
 find_origin_cert() {
-    local dir home=
+    local dir home=''
     [ -z "${SUDO_USER:-}" ] || home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
     for dir in "$HOME/.cloudflared" "$home/.cloudflared" "$(dirname "$1")" /usr/local/etc/cloudflared; do
         if [ -f "$dir/cert.pem" ]; then
@@ -223,7 +223,7 @@ log_in() {
 
 install_cloudflared() {
     step 'cloudflared のインストール'
-    mkdir -p --mode=0755 /usr/share/keyrings
+    install -d -m 755 /usr/share/keyrings
     curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg \
         -o /usr/share/keyrings/cloudflare-main.gpg
     echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
@@ -410,7 +410,7 @@ TEXT
 }
 
 main() {
-    local host= is_uninstall=no
+    local host='' is_uninstall=no
     while [ $# -gt 0 ]; do
         case $1 in
             --hostname)
