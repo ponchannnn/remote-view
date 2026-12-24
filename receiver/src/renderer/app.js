@@ -7,12 +7,13 @@ import { ViewerSession } from './viewer-session.js';
 const MIC_STREAM_ID = 'mic';
 const OFFER_TIMEOUT_MS = 15_000;
 const STATS_INTERVAL_MS = 1000;
+const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SIGNALING_STATUS = {
   connecting: 'サーバーに接続しています…',
   connected: 'サーバーに接続済み',
   disconnected: 'サーバーから切断されました。再接続します…',
   unauthorized: 'token が正しくありません。設定を確認してください',
-  'unsupported-version': 'サーバーとバージョンが合いません。更新してください',
+  'unsupported-version': 'サーバーとバージョンが合いません。このアプリか RPi のサーバーを更新してください',
 };
 const P2P_STATUS = {
   new: '接続しています…',
@@ -193,6 +194,33 @@ $('stop').addEventListener('click', () => {
   if (session) session.close();
   else cancelRequest('');
 });
+
+// ── 更新 ──
+
+async function checkForUpdate() {
+  // 確認できなくても視聴には影響しないので、次の機会に任せる。
+  const version = await window.updates.check().catch((e) => console.warn('update:', e.message));
+  if (!version) return;
+  $('update-status').textContent = `新しい版（v${version}）があります`;
+  $('update').hidden = false;
+}
+
+$('install-update').addEventListener('click', async () => {
+  $('install-update').disabled = true;
+  $('update-status').textContent = '更新しています。終わると自動で開き直します…';
+  try {
+    await window.updates.install();
+  } catch (e) {
+    console.warn('update:', e.message);
+    $('update-status').textContent = '更新できませんでした。時間をおいて試してください';
+    $('install-update').disabled = false;
+  }
+});
+
+setInterval(() => {
+  if (!$('install-update').disabled) checkForUpdate();
+}, UPDATE_CHECK_INTERVAL_MS);
+checkForUpdate();
 
 // ウィンドウを閉じたとき、sender がタイムアウトを待たずに終われるようにする。
 window.addEventListener('pagehide', () => session?.close());

@@ -4,3 +4,6 @@
 *.png binary
 *.ico binary
 *.cmd text eol=crlf
+
+# 署名の検証に使うので、1バイトも変えない
+docs/update-example/* -text

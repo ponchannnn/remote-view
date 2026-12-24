@@ -1,8 +1,17 @@
 [package]
 name = "remote-view-sender"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
+default-run = "remote-view-sender"
+
+[[bin]]
+name = "remote-view-sender"
+path = "src/main.rs"
+
+[[bin]]
+name = "remote-view-launcher"
+path = "src/bin/launcher.rs"
 
 [dependencies]
 anyhow = "1.0.105"
@@ -13,6 +22,7 @@ futures-util = "0.3.34"
 libc = "0.2.192"
 rand = "0.10.5"
 remote-view-protocol = { path = "../protocol" }
+ring = "0.17"
 rtc = { version = "0.21.5", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -22,7 +32,9 @@ toml = "1.2.3"
 tracing = "0.1.45"
 tracing-appender = "0.2.6"
 tracing-subscriber = "0.3.24"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
 wasapi = "0.28.0"
 webrtc = "0.21.5"
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_System_Diagnostics_Debug", "Win32_System_Power"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power"] }
 windows-capture = "2.0.1"
+zip = { version = "9", default-features = false, features = ["deflate"] }

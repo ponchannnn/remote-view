@@ -100,7 +100,9 @@
 - 配布はこのリポジトリの GitHub Releases（public 化が前提。認証なしで取得できる）。バージョンは git tag（`vX.Y.Z`）に揃える。
 - sender：定期的に確認し、**自動で**更新して再起動する。視聴中は適用せず、終わってから行う。通知は出さない。
 - receiver：更新があれば「更新」ボタンを表示し、**押されたときだけ**更新する。
-- 自動実行されるため、適用前に必ず署名を検証する。新版が起動に失敗したら旧版へ戻す。
+- 自動実行されるため、適用前に必ず署名（Ed25519）を検証する。新版がサーバーに登録できなければ旧版へ戻す。
+- sender の入れ替えは `remote-view-launcher.exe` が行う。ファイアウォールの許可はパスごとなので、sender の場所は変えない。
+- 手順と鍵の扱いは `docs/release.md`。手元で作った zip は token を含むことがあるため、Release に載せない。
 
 ## リポジトリ構成
 ```
@@ -112,6 +114,8 @@
     protocol-examples.json  両実装のテストが読む共有サンプル
     deploy-signaling.md  RPi へのデプロイ手順（systemd / Cloudflare Tunnel）
     install-sender.md    送信側 PC への常駐手順
+    release.md           リリース手順、自動更新の仕組み、署名鍵の扱い
+    update-example/      両実装のテストが読む、署名済みの更新情報の見本
   protocol/              Rust 共通crate（メッセージ型。signaling と sender が使う）
   signaling/             Rust (aarch64 Linux / RPi)
   sender/                Rust (Windows x86_64)
