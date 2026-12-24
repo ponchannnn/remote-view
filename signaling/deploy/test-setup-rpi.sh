@@ -220,7 +220,7 @@ rm "$T/broken-tunnel"
 ok 'cloudflared が起動しなければ設定を戻す'
 
 use_existing
-printf '[Service]\nExecStart=/bin/sleep infinity --token SECRET-TUNNEL-TOKEN\n' >/etc/systemd/system/cloudflared.service
+printf '[Service]\nExecStart=/bin/bash -c "sleep infinity" x --token SECRET-TUNNEL-TOKEN\n' >/etc/systemd/system/cloudflared.service
 systemctl daemon-reload
 systemctl restart cloudflared
 (sleep 8; printf 'hostname: %s\n  service: http://localhost:18080\n' "$HOST" >"$T/dashboard") &
