@@ -42,7 +42,7 @@
 ### signaling（RPi / `signaling/`）
 - Rust。`tokio` + `axum`（WebSocket）。
 - 役割：sender/receiver の presence 管理、token認証、Offer/Answer/ICE のJSON中継のみ。ステートは最小（接続中クライアントの表のみ）。
-- RPi 5 は Ubuntu Server (aarch64)。systemd サービスとして常駐。
+- RPi 5 は Ubuntu Server (aarch64)。systemd サービスとして常駐。セットアップは `signaling/deploy/setup-rpi.sh` の1行コマンドで、最後に接続コード（URL と token。形式は `docs/protocol.md`）を表示する。
 - ターゲット：`aarch64-unknown-linux-gnu`。Pi上で直接 `cargo build --release` するか、開発機からクロスコンパイル。
 
 ### sender（Windows / `sender/`）— ここを最軽量に
@@ -78,7 +78,7 @@
 - STUN は公開サーバー（`stun:stun.l.google.com:19302`）。対称NAT同士で直結不可の場合に備え、TURNは後続スプリントで任意追加（自前 or 有料）。
 
 ## 常駐・耐障害（sender）
-- 自動起動：ユーザーのセッションで動くタスク（`sender/scripts/install.ps1`。配布用の zip は `package.ps1` で作る）。1分ごとに起動を試み、動作中なら何もしない。Windowsサービスはデスクトップを取得できないので使わない。
+- 自動起動：ユーザーのセッションで動くタスク（`sender/scripts/install.ps1`。配布用の exe と zip は `package.ps1` で作る）。1分ごとに起動を試み、動作中なら何もしない。Windowsサービスはデスクトップを取得できないので使わない。
 - panic時：ワーカーループを `catch_unwind` で囲み、ログに記録して内部リスタート。上のタスクを外側の安全網とする。
 - エラーはユーザーに一切通知しない（ダイアログ・通知・コンソール全て無し）。ファイルログのみ（`%LOCALAPPDATA%\remote-view\logs`）。
 - 回線断・グローバルIP変更：RPiへの再登録を指数バックオフでリトライ。
@@ -102,7 +102,7 @@
 - receiver：更新があれば「更新」ボタンを表示し、**押されたときだけ**更新する。
 - 自動実行されるため、適用前に必ず署名（Ed25519）を検証する。新版がサーバーに登録できなければ旧版へ戻す。
 - sender の入れ替えは `remote-view-launcher.exe` が行う。ファイアウォールの許可はパスごとなので、sender の場所は変えない。
-- 手順と鍵の扱いは `docs/release.md`。手元で作った zip は token を含むことがあるため、Release に載せない。
+- 手順と鍵の扱いは `docs/release.md`。手元で作った exe と zip は token を含むことがあるため、Release に載せない。
 
 ## リポジトリ構成
 ```

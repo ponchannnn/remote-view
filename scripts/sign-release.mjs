@@ -23,6 +23,7 @@ const manifest = Buffer.from(
       version,
       sender: describe('remote-view-sender.zip'),
       receiver: describe(`remote-view-receiver-setup-${version}.exe`),
+      signaling: describe('remote-view-signaling-aarch64.tar.gz'),
     },
     null,
     2,

@@ -2,6 +2,19 @@
 
 自分専用PCの画面とシステム音声を、自分の別端末からリアルタイムに視聴する個人用ツール。
 
+## セットアップ
+
+1. **RPi**：次の1行を実行し、最後に表示される接続コードを控える（[詳細](docs/deploy-signaling.md)）
+   ```sh
+   curl -fsSL https://github.com/ponchannnn/remote-view/releases/latest/download/setup-rpi.sh | sudo bash
+   ```
+2. **映す側の PC**（NVIDIA の GPU が必要）：[Releases](https://github.com/ponchannnn/remote-view/releases/latest) の `remote-view-sender-setup.exe` を実行し、接続コードを貼る（[詳細](docs/install-sender.md)）
+3. **見る側の PC**：Releases の `remote-view-receiver-setup-<バージョン>.exe` を実行し、接続コードを貼る
+
+署名していないため、Windows の警告（SmartScreen）が出ることがある。「詳細情報」→「実行」で進む。
+
+## 構成
+
 | ディレクトリ | 役割 | 起動 |
 |---|---|---|
 | `protocol/` | メッセージ型（Rust 共通 crate） | － |
@@ -33,8 +46,7 @@ cd receiver && npm install && npm run build
 
 `receiver/dist/remote-view-receiver-setup-<バージョン>.exe` ができる。ビルド済みのものは [Releases](https://github.com/ponchannnn/remote-view/releases/latest) にある。視聴する PC で実行すると、管理者権限なしでインストールされ、スタートメニューとデスクトップに「Remote View」が追加される。
 
-- 接続先と token は初回起動時に入力する。インストーラには含まれず、更新やアンインストールでも消えない。`npm start` で入力済みの PC では、そのまま引き継がれる。
-- 署名していないため、ダウンロードして実行すると Windows の警告（SmartScreen）が出ることがある。
+- 接続コードは初回起動時に入力する。インストーラには含まれず、更新やアンインストールでも消えない。`npm start` で入力済みの PC では、そのまま引き継がれる。
 
 ## 開発フロー
 
