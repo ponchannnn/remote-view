@@ -1,3 +1,4 @@
+import { parseConnectionCode } from './connection-code.js';
 import { compareTotals, formatStats, readTotals } from './link-stats.js';
 import { StreamSettings } from './stream-settings.js';
 import { SignalingClient } from './signaling.js';
@@ -46,12 +47,34 @@ async function openSettings() {
   const config = await window.configStore.load();
   $('signaling-url').value = config?.signalingUrl ?? '';
   $('token').value = config?.token ?? '';
+  $('connection-code').value = '';
+  $('connection-error').textContent = '';
+  // 設定済みなら、今の値が見えるようにする。
+  $('manual-connection').open = config !== null;
   showView('settings');
+}
+
+/** 接続コードがあれば、直接入力した値より優先する。 */
+async function readConnection() {
+  const code = $('connection-code').value;
+  if (code.trim()) return parseConnectionCode(code);
+  const signalingUrl = $('signaling-url').value.trim();
+  const token = $('token').value.trim();
+  if (!signalingUrl && !token) throw new Error('接続コードを貼り付けてください');
+  if (!/^wss?:\/\/./.test(signalingUrl)) throw new Error('サーバーのURLは wss:// で始めてください');
+  if (!token) throw new Error('token を入力してください');
+  return { signalingUrl, token };
 }
 
 $('settings').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const config = { signalingUrl: $('signaling-url').value.trim(), token: $('token').value.trim() };
+  let config;
+  try {
+    config = await readConnection();
+  } catch (e) {
+    $('connection-error').textContent = e.message;
+    return;
+  }
   await window.configStore.save(config);
   start(config);
 });

@@ -1,4 +1,4 @@
-﻿# 別の PC に入れるための zip を作る。中の setup.cmd をダブルクリックするとセットアップが終わる。
+﻿# 別の PC に入れるためのセットアップ exe を作る。同じ内容の zip も作り、自動更新で使う。
 #
 # sender/sender.toml があれば、その設定も入れる。このファイルは token を含み、git には入らない。
 $ErrorActionPreference = 'Stop'
@@ -26,9 +26,21 @@ $config = Join-Path $root 'sender.toml'
 $hasConfig = Test-Path $config
 Copy-Item $(if ($hasConfig) { $config } else { Join-Path $root 'sender.example.toml' }) "$stage\sender.toml"
 Compress-Archive $stage $zip -Force
+# zip を後ろにつなげ、1つの exe でセットアップできるようにする。
+$setup = Join-Path $root 'target\remote-view-sender-setup.exe'
+$output = [IO.File]::Create($setup)
+try {
+    foreach ($part in (Join-Path $root 'target\release\remote-view-setup.exe'), $zip) {
+        $bytes = [IO.File]::ReadAllBytes($part)
+        $output.Write($bytes, 0, $bytes.Length)
+    }
+} finally {
+    $output.Close()
+}
 # token の写しを残さない。
 Remove-Item $stage -Recurse -Force
 
+Write-Output "作成しました: $setup"
 Write-Output "作成しました: $zip"
 if ($hasConfig) {
     Write-Output '注意：token が入っています。他人に渡したり、公開の場所に置いたりしないでください。'

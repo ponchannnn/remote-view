@@ -15,21 +15,23 @@
       <section id="settings" class="panel" hidden>
         <h1>接続設定</h1>
         <form>
+          <p id="connection-error" role="alert"></p>
           <label>
-            サーバーのURL
-            <input
-              id="signaling-url"
-              required
-              pattern="wss?://.+"
-              title="wss:// で始まるURL"
-              placeholder="wss://rv.example.com/ws"
-              spellcheck="false"
-            />
+            接続コード
+            <input id="connection-code" type="password" placeholder="rv1.…" spellcheck="false" />
           </label>
-          <label>
-            token
-            <input id="token" type="password" required />
-          </label>
+          <p class="hint">RPi のセットアップの最後に表示された文字列を貼り付けます。</p>
+          <details id="manual-connection">
+            <summary>URL と token を直接入力する</summary>
+            <label>
+              サーバーのURL
+              <input id="signaling-url" placeholder="wss://rv.example.com/ws" spellcheck="false" />
+            </label>
+            <label>
+              token
+              <input id="token" type="password" />
+            </label>
+          </details>
           <button>保存して接続</button>
         </form>
       </section>
