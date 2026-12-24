@@ -141,7 +141,7 @@ sender が Offer を作る前に、label `control`・ordered・reliable で1本�
 | `monitor` | string | 任意 | `monitor-list` の `id` |
 | `width` / `height` | integer | 任意 | 送出解像度(px)。偶数。必ず両方まとめて指定 |
 | `fps` | integer | 任意 | |
-| `bitrate` | integer | 任意 | 映像の目標ビットレート(**bps**) |
+| `bitrate` | integer | 任意 | 映像のビットレートの上限(**bps**)。回線が混むと sender が自動で下げる |
 | `codec` | `"h264"` \| `"vp8"` \| `"vp9"` | 任意 | 既定は `h264` |
 | `systemAudio` | 音声ソース | 任意 | 送る Windows の音声（出力デバイスのループバック） |
 | `mic` | 音声ソース | 任意 | 送るマイク（入力デバイス） |

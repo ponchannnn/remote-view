@@ -1,3 +1,4 @@
+import { compareTotals, formatStats, readTotals } from './link-stats.js';
 import { StreamSettings } from './stream-settings.js';
 import { SignalingClient } from './signaling.js';
 import { ViewerSession } from './viewer-session.js';
@@ -5,6 +6,7 @@ import { ViewerSession } from './viewer-session.js';
 // docs/protocol.md「メディアトラック」
 const MIC_STREAM_ID = 'mic';
 const OFFER_TIMEOUT_MS = 15_000;
+const STATS_INTERVAL_MS = 1000;
 const SIGNALING_STATUS = {
   connecting: 'サーバーに接続しています…',
   connected: 'サーバーに接続済み',
@@ -150,11 +152,25 @@ function startSession(offer) {
       $('toggle-settings').disabled = true;
       toggleStreamSettings(false);
       $('control-status').textContent = '';
+      $('link-status').textContent = '';
       showNotice(lastState === 'failed' ? P2P_STATUS.failed : P2P_STATUS.closed);
       showView('senders');
     },
   });
 }
+
+let lastTotals = null;
+
+async function updateLinkStatus() {
+  const current = session;
+  const totals = current ? readTotals(await current.getStats()) : null;
+  if (current !== session) return; // 待っている間に視聴が終わった。
+  const stats = totals && lastTotals && compareTotals(lastTotals, totals);
+  lastTotals = totals;
+  if (stats) $('link-status').textContent = formatStats(stats);
+}
+
+setInterval(updateLinkStatus, STATS_INTERVAL_MS);
 
 const streamSettings = new StreamSettings({
   form: $('stream-settings'),

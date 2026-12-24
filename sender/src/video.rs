@@ -4,7 +4,10 @@
 //! 最新のフレームを取り出し、エンコードする。
 
 use std::{
-    sync::{Arc, Condvar, Mutex},
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc, Condvar, Mutex,
+    },
     time::{Duration, Instant},
 };
 
@@ -78,6 +81,8 @@ struct Shared {
     state: Mutex<State>,
     changed: Condvar,
     published: watch::Sender<VideoState>,
+    /// 回線の空きから決まる、映像に使える量（bps）。
+    available_bitrate: AtomicU32,
 }
 
 struct State {
@@ -119,11 +124,17 @@ impl VideoControl {
             }),
             changed: Condvar::new(),
             published: watch::Sender::new(state),
+            available_bitrate: AtomicU32::new(u32::MAX),
         }))
     }
 
     pub fn request_keyframe(&self) {
         self.update(|state| state.keyframe_requested = true);
+    }
+
+    /// 回線の空きに合わせて、設定されたビットレートより下げる。
+    pub fn set_available_bitrate(&self, bitrate: u32) {
+        self.0.available_bitrate.store(bitrate, Ordering::Relaxed);
     }
 
     pub fn stop(&self) {
@@ -288,6 +299,59 @@ fn capture_and_encode(
     result
 }
 
+const RAISE_INTERVAL: Duration = Duration::from_secs(4);
+/// 下げ終わるまでの超過は、フレームを間引いて抑える（`Backlog`）。
+const LOWER_INTERVAL: Duration = Duration::from_millis(700);
+
+/// エンコーダに設定したビットレート。変えるたびに大きなキーフレームが出るので、回数を抑える。
+#[derive(Clone, Copy)]
+struct AppliedRate {
+    bitrate: u32,
+    at: Instant,
+}
+
+impl AppliedRate {
+    fn new(bitrate: u32, at: Instant) -> Self {
+        Self { bitrate, at }
+    }
+
+    /// 大きく下げるときだけは待たない。小さな差は無視する。
+    fn should_change(self, bitrate: u32, now: Instant) -> bool {
+        let ratio = f64::from(bitrate) / f64::from(self.bitrate);
+        let elapsed = now.saturating_duration_since(self.at);
+        ratio < 0.6
+            || (ratio < 0.92 && elapsed >= LOWER_INTERVAL)
+            || (ratio > 1.05 && elapsed >= RAISE_INTERVAL)
+    }
+}
+
+/// 送れる量を超えて符号化したぶん。最低の画質でも目標まで縮まないことがあり、そのまま送ると
+/// 送信待ちが溜まって遅延になる。
+struct Backlog {
+    bits: f64,
+    at: Instant,
+}
+
+impl Backlog {
+    /// これだけの時間で送れる量までは溜めてよい。
+    const ALLOWED: f64 = 0.1;
+    /// 目標ちょうどで送り続けているときに、揺らぎで間引かないための余裕。
+    const MARGIN: f64 = 1.2;
+
+    fn new(at: Instant) -> Self {
+        Self { bits: 0.0, at }
+    }
+
+    /// 符号化した量を加え、次のフレームまで空けるべき時間を返す。
+    fn add(&mut self, bytes: usize, bitrate: u32, now: Instant) -> Duration {
+        let rate = f64::from(bitrate) * Self::MARGIN;
+        let sent = rate * now.saturating_duration_since(self.at).as_secs_f64();
+        self.at = now;
+        self.bits = (self.bits - sent).max(0.0) + (bytes * 8) as f64;
+        Duration::from_secs_f64((self.bits / rate - Self::ALLOWED).clamp(0.0, 1.0))
+    }
+}
+
 fn encode_loop(
     capture_settings: &VideoSettings,
     interval: Duration,
@@ -297,6 +361,8 @@ fn encode_loop(
 ) -> CaptureResult {
     let started_at = Instant::now();
     let mut encoder: Option<(EncoderSettings, VideoEncoder)> = None;
+    let mut rate = AppliedRate::new(0, started_at);
+    let mut backlog = Backlog::new(started_at);
     let mut confirmed = None;
     let mut next_frame_at = started_at;
 
@@ -322,8 +388,9 @@ fn encode_loop(
             source: captured.size,
             output: settings.size.unwrap_or(even(captured.size)),
             fps: settings.fps,
-            bitrate: settings.bitrate,
         };
+        let available = control.0.available_bitrate.load(Ordering::Relaxed);
+        let bitrate = settings.bitrate.min(available);
         // 初回と、設定や画面の解像度が変わったときに作り直す。
         let is_new = !matches!(&encoder, Some((current, _)) if *current == encoder_settings);
         // Chromium は、コーデックが変わった直後のキーフレームを取りこぼす。もう1枚続けて送らないと、
@@ -335,10 +402,16 @@ fn encode_loop(
         let encoded = (|| {
             if is_new {
                 drop(encoder.take());
-                let new = VideoEncoder::new(&captured.device, encoder_settings)?;
+                let new = VideoEncoder::new(&captured.device, encoder_settings, bitrate)?;
                 encoder = Some((encoder_settings, new));
             }
             let (_, encoder) = encoder.as_mut().expect("just created");
+            if is_new {
+                rate = AppliedRate::new(bitrate, now);
+            } else if rate.should_change(bitrate, now) {
+                encoder.set_bitrate(bitrate)?;
+                rate = AppliedRate::new(bitrate, now);
+            }
             encoder.encode(&captured.texture, now - started_at, is_new || next.keyframe)
         })();
         let encoded = match encoded {
@@ -364,6 +437,7 @@ fn encode_loop(
         }
 
         let Some(data) = encoded else { continue };
+        next_frame_at = next_frame_at.max(now + backlog.add(data.len(), bitrate, now));
         let frame = EncodedFrame {
             data,
             codec: settings.codec,
@@ -481,6 +555,41 @@ impl GraphicsCaptureApiHandler for CaptureHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_are_spaced_out_only_when_they_exceed_the_bitrate() {
+        const FRAME: Duration = Duration::from_micros(16_667);
+        let start = Instant::now();
+        let bytes_per_frame = 1_000_000 / 60 / 8;
+        let mut steady = Backlog::new(start);
+        assert!((1..600).all(|i| steady
+            .add(bytes_per_frame, 1_000_000, start + FRAME * i)
+            .is_zero()));
+
+        // 目標の4倍の大きさなら、4分の1ほどの枚数に落ち着く。
+        let mut heavy = Backlog::new(start);
+        let (mut now, mut sent) = (start, 0);
+        while now < start + Duration::from_secs(10) {
+            let wait = heavy.add(bytes_per_frame * 4, 1_000_000, now);
+            now += wait.max(FRAME);
+            sent += 1;
+        }
+        assert!((150..200).contains(&sent), "{sent}");
+    }
+
+    #[test]
+    fn bitrate_drops_at_once_but_rises_with_an_interval() {
+        let start = Instant::now();
+        let applied = AppliedRate::new(4_000_000, start);
+        let (soon, later) = (start + RAISE_INTERVAL / 4, start + RAISE_INTERVAL);
+        assert!(applied.should_change(2_000_000, start));
+        assert!(!applied.should_change(3_000_000, start));
+        assert!(applied.should_change(3_000_000, soon));
+        assert!(!applied.should_change(3_900_000, later));
+        assert!(!applied.should_change(8_000_000, soon));
+        assert!(applied.should_change(8_000_000, later));
+        assert!(!applied.should_change(4_100_000, later));
+    }
 
     #[tokio::test]
     async fn failed_change_restores_the_last_working_settings() {

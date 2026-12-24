@@ -8,7 +8,7 @@ use remote_view_protocol::{
 };
 use rtc::{
     interceptor::{Registry, Slot},
-    rtp_transceiver::rtp_sender::{RTCRtpCodec, RTCRtpCodecParameters, RtpCodecKind},
+    rtp_transceiver::rtp_sender::{RTCPFeedback, RTCRtpCodec, RTCRtpCodecParameters, RtpCodecKind},
 };
 use tokio::{
     sync::{mpsc, watch},
@@ -23,6 +23,7 @@ use webrtc::peer_connection::{
 
 use crate::{
     audio::{self, EncodedAudio, Source},
+    bandwidth,
     control::{self, AudioSelection},
     keyframe_requests::KeyframeRequests,
     media_track::MediaTrack,
@@ -99,7 +100,8 @@ async fn serve(
     media_engine.register_codec(opus_parameters(), RtpCodecKind::Audio)?;
 
     let video = default_video()?;
-    let registry = register_default_interceptors(Registry::new(), &mut media_engine)?.with(
+    let registry = register_default_interceptors(Registry::new(), &mut media_engine)?;
+    let registry = bandwidth::configure(registry, video.clone()).with(
         Slot::from(KEYFRAME_REQUESTS_SLOT),
         KeyframeRequests::new(video.clone()),
     );
@@ -281,10 +283,26 @@ fn codec_parameters(codec: Codec) -> RTCRtpCodecParameters {
             clock_rate: 90_000,
             channels: 0,
             sdp_fmtp_line: sdp_fmtp_line.to_owned(),
-            rtcp_feedback: vec![],
+            rtcp_feedback: video_feedback(),
         },
         payload_type: payload_type(codec),
     }
+}
+
+/// 損失と混雑の報告を受け取るための指定。`set_codec_preferences` に渡した内容がそのまま offer に
+/// なるので、ここに書かないと、失われたパケットが再送されない。
+fn video_feedback() -> Vec<RTCPFeedback> {
+    [
+        ("nack", ""),
+        ("nack", "pli"),
+        ("ccm", "fir"),
+        ("transport-cc", ""),
+    ]
+    .map(|(typ, parameter)| RTCPFeedback {
+        typ: typ.to_owned(),
+        parameter: parameter.to_owned(),
+    })
+    .to_vec()
 }
 
 fn opus_parameters() -> RTCRtpCodecParameters {
