@@ -4,5 +4,40 @@
   "private": true,
   "description": "remote-view の受信側アプリ",
   "type": "module",
-  "main": "src/main.js"
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "build": "electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "remote-view.receiver",
+    "productName": "Remote View",
+    "files": [
+      "src/**/*"
+    ],
+    "electronLanguages": [
+      "ja",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "remote-view-receiver-setup-${version}.${ext}"
+    }
+  }
 }
