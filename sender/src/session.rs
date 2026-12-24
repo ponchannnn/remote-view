@@ -28,6 +28,7 @@ use crate::{
     keyframe_requests::KeyframeRequests,
     media_track::MediaTrack,
     monitors,
+    update::Viewing,
     video::{self, EncodedFrame, VideoControl, VideoSettings, VideoState},
 };
 
@@ -81,6 +82,7 @@ pub async fn run(
     signaling: mpsc::UnboundedSender<SignalingMessage>,
     inputs: mpsc::UnboundedReceiver<SessionInput>,
 ) {
+    let _viewing = Viewing::start();
     tracing::info!("session {session_id}: 開始");
     match serve(&session_id, signaling, inputs).await {
         Ok(()) => tracing::info!("session {session_id}: 終了"),

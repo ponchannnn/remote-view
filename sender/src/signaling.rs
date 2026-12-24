@@ -14,6 +14,7 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 use crate::{
     config::{self, Config},
     session::{self, SessionInput},
+    update,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -90,6 +91,7 @@ async fn connect(config: &Config, backoff: &mut Duration) -> Result<()> {
             SignalingMessage::Registered { id } => {
                 tracing::info!("signaling: 登録しました ({id})");
                 *backoff = MIN_BACKOFF;
+                update::confirm();
             }
             SignalingMessage::ConnectRequest {
                 session_id: Some(session_id),

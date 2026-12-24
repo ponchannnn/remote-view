@@ -16,8 +16,9 @@ $stage = Join-Path $root 'target\package\remote-view-sender'
 $zip = Join-Path $root 'target\remote-view-sender.zip'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force "$stage\app", "$stage\scripts" | Out-Null
-$files = 'remote-view-sender.exe', 'avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll'
+$files = 'remote-view-sender.exe', 'remote-view-launcher.exe', 'avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll'
 Copy-Item ($files | ForEach-Object { Join-Path $root "target\release\$_" }) "$stage\app"
+Copy-Item (Join-Path $root 'vendor\ffmpeg\LICENSE.txt') "$stage\app\FFmpeg-LICENSE.txt"
 Copy-Item "$PSScriptRoot\install.ps1", "$PSScriptRoot\uninstall.ps1" "$stage\scripts"
 Copy-Item "$PSScriptRoot\setup.cmd", "$PSScriptRoot\uninstall.cmd" $stage
 

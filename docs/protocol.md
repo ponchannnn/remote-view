@@ -17,6 +17,14 @@
 - 表の「任意」のフィールドは、値がなければ**省略する**（`null` は送らない）。
 - 未知のフィールドは無視する。未知の `type` はログに残して無視する（signaling サーバーは `error` / `bad-message` を返す）。
 
+## 互換性
+
+自動更新では、sender・receiver・signaling が同時に新しくなるとは限らない。
+
+- フィールドや `type` の追加など、古い側が無視しても困らない変更では `protocolVersion` を上げない。新しい側は、相手が対応していない場合も動くようにする。
+- 互換性のない変更では `protocolVersion` を上げる。**先に、新旧両方を受け入れる signaling をデプロイしてから**、sender と receiver を出す。
+- 順序を誤ってサーバーに `unsupported-version` で拒否されると、sender は登録できないので旧版に自動で戻る。receiver は、更新が必要なことを表示する。
+
 ## 1. シグナリング（WebSocket）
 
 エンドポイント：`/ws`。1メッセージは最大 256 KiB。インターネット越しでは token と SDP が平文で流れないよう `wss://` を使う（TLS は Cloudflare Tunnel が終端する）。

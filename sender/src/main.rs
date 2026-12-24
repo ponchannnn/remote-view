@@ -13,6 +13,9 @@ mod media_track;
 mod monitors;
 mod session;
 mod signaling;
+mod update;
+#[allow(dead_code)] // launcher と共有していて、片方だけが使う関数がある。
+mod update_state;
 mod video;
 
 use std::{net::UdpSocket, panic::catch_unwind, time::Duration};
@@ -25,7 +28,7 @@ use windows::Win32::System::Diagnostics::Debug::{
 const REQUEST_FIREWALL_ARG: &str = "--request-firewall";
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 
-/// プロセスごと落ちたときは、タスクスケジューラが起動し直す（scripts/install.ps1）。
+/// プロセスごと落ちたときは、タスクスケジューラが launcher から起動し直す（scripts/install.ps1）。
 fn main() {
     // 異常終了しても、Windows のエラー画面を出さない。
     unsafe {
@@ -36,6 +39,7 @@ fn main() {
     }
     logging::init();
     tracing::info!("起動しました (v{})", env!("CARGO_PKG_VERSION"));
+    update::start();
     loop {
         // panic の内容は logging で設定したフックが記録する。
         if let Ok(Err(e)) = catch_unwind(run) {

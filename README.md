@@ -13,6 +13,7 @@
 - 作業計画：[docs/sprints.md](docs/sprints.md)
 - signaling のデプロイ：[docs/deploy-signaling.md](docs/deploy-signaling.md)
 - sender の常駐：[docs/install-sender.md](docs/install-sender.md)
+- リリースと自動更新：[docs/release.md](docs/release.md)
 - メッセージ仕様：[docs/protocol.md](docs/protocol.md)
 
 ## sender のビルド準備（初回のみ）
@@ -30,7 +31,7 @@ powershell -ExecutionPolicy Bypass -File sender\scripts\setup-ffmpeg.ps1
 cd receiver && npm install && npm run build
 ```
 
-`receiver/dist/remote-view-receiver-setup-<バージョン>.exe` ができる。視聴する PC で実行すると、管理者権限なしでインストールされ、スタートメニューとデスクトップに「Remote View」が追加される。
+`receiver/dist/remote-view-receiver-setup-<バージョン>.exe` ができる。ビルド済みのものは [Releases](https://github.com/ponchannnn/remote-view/releases/latest) にある。視聴する PC で実行すると、管理者権限なしでインストールされ、スタートメニューとデスクトップに「Remote View」が追加される。
 
 - 接続先と token は初回起動時に入力する。インストーラには含まれず、更新やアンインストールでも消えない。`npm start` で入力済みの PC では、そのまま引き継がれる。
 - 署名していないため、ダウンロードして実行すると Windows の警告（SmartScreen）が出ることがある。

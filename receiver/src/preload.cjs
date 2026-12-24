@@ -5,3 +5,8 @@ contextBridge.exposeInMainWorld('configStore', {
   load: () => ipcRenderer.invoke('config:load'),
   save: (config) => ipcRenderer.invoke('config:save', config),
 });
+
+contextBridge.exposeInMainWorld('updates', {
+  check: () => ipcRenderer.invoke('update:check'),
+  install: () => ipcRenderer.invoke('update:install'),
+});

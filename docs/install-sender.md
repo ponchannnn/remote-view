@@ -27,7 +27,7 @@ zip をコピーして展開し、`setup.cmd` をダブルクリックする。�
 
 zip に設定が入っていなければ、途中でメモ帳が開くので書き換えて閉じる。
 
-更新するときも、新しい zip で `setup.cmd` を実行する。**すでにある設定は変えない。** 接続先や token を変えるときは `%ProgramData%\remote-view\sender.toml` を直接編集する。次に接続し直すときに反映される。
+v0.2.0 以降は、新しい Release が出ると自動で更新される（[docs/release.md](release.md)）。手動で更新するときも、新しい zip で `setup.cmd` を実行する。**すでにある設定は変えない。** 接続先や token を変えるときは `%ProgramData%\remote-view\sender.toml` を直接編集する。次に接続し直すときに反映される。
 
 ## 動作の確認
 
@@ -44,11 +44,12 @@ Get-Content "$env:LOCALAPPDATA\remote-view\logs\*.log" -Encoding UTF8 -Tail 20
 | 起きること | 動作 |
 |---|---|
 | PC の再起動 | **ログオンしてから**1分以内に起動する |
+| 新しい Release | 視聴が終わるのを待って更新する。サーバーに登録できなければ旧版に戻す |
 | プロセスの異常終了 | タスクスケジューラが1分以内に起動し直す |
 | 内部の panic | ログに残し、5秒後に内部で作り直す |
 | 回線断、IP アドレスの変更 | 最長75秒で気づき、1〜60秒の間隔で再接続を繰り返す |
 
-タスク `remote-view-sender` が1分ごとに起動を試み、動作中なら何もしない。Windows サービスはデスクトップの画面を取得できないため使わない。
+タスク `remote-view-sender` が1分ごとに launcher の起動を試み（launcher が sender を動かす）、動作中なら何もしない。Windows サービスはデスクトップの画面を取得できないため使わない。
 
 ## 制約
 

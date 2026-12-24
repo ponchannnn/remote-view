@@ -6,8 +6,9 @@ $installDir = Join-Path $env:LOCALAPPDATA 'Programs\remote-view'
 if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
 }
-Get-Process -Name 'remote-view-sender' -ErrorAction SilentlyContinue |
-    Where-Object Path -eq (Join-Path $installDir 'remote-view-sender.exe') |
+Get-Process -Name 'remote-view-launcher', 'remote-view-sender' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and (Split-Path $_.Path) -eq $installDir } |
+    Sort-Object Name |
     ForEach-Object {
         Stop-Process -InputObject $_ -Force
         $_.WaitForExit()
