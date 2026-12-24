@@ -1,3 +1,7 @@
 [env]
 # scripts/setup-ffmpeg.ps1 が用意する。
 FFMPEG_DIR = { value = "vendor/ffmpeg", relative = true }
+
+[target.x86_64-pc-windows-msvc]
+# VC++ ランタイムを別途インストールしなくても動くようにする。
+rustflags = ["-C", "target-feature=+crt-static"]

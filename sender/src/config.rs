@@ -16,10 +16,15 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(10);
 pub struct Config {
     pub signaling_url: String,
     pub token: String,
-    /// receiver がこの PC を識別する ID。
+    /// receiver がこの PC を識別する ID。省略するとコンピューター名。
+    #[serde(default = "computer_name")]
     pub id: String,
     /// receiver に表示する名前。
     pub name: Option<String>,
+}
+
+fn computer_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "sender".to_owned())
 }
 
 /// 設定ファイルが正しく置かれるまで待つ（通知は出さず、ログにだけ残す）。
@@ -77,7 +82,7 @@ mod tests {
     fn example_file_is_valid() {
         let config = parse(include_str!("../sender.example.toml")).unwrap();
         assert_eq!(config.signaling_url, "wss://rv.example.com/ws");
-        assert_eq!(config.id, "main-pc");
+        assert_eq!(config.id, computer_name());
     }
 
     #[test]

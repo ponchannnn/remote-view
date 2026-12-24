@@ -25,3 +25,6 @@ Thumbs.db
 
 # scripts/setup-ffmpeg.ps1 が取得する FFmpeg
 sender/vendor/
+
+# package.ps1 が配布用 zip に入れる、token 入りの設定
+sender/sender.toml
