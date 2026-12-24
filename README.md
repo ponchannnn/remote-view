@@ -7,7 +7,7 @@
 | `protocol/` | メッセージ型（Rust 共通 crate） | － |
 | `signaling/` | シグナリングサーバー（Raspberry Pi 5 / Rust） | `REMOTE_VIEW_TOKEN=<32文字以上> cargo run` |
 | `sender/` | 送信側（Windows / Rust） | `sender.example.toml` を `%ProgramData%\remote-view\sender.toml` に置いて編集し、`cargo run`（常駐させるときは下記の手順） |
-| `receiver/` | 受信側（Electron / JavaScript） | `npm install && npm start` |
+| `receiver/` | 受信側（Electron / JavaScript） | `npm install && npm start`（インストールして使うときは下記） |
 
 - 設計方針：[CLAUDE.md](CLAUDE.md)
 - 作業計画：[docs/sprints.md](docs/sprints.md)
@@ -23,6 +23,17 @@ powershell -ExecutionPolicy Bypass -File sender\scripts\setup-ffmpeg.ps1
 ```
 
 2つ目のコマンドは、バージョンを固定した FFmpeg（NVENC / libopus 有効、LGPL 共有版）を `sender/vendor/ffmpeg` に取得する。必要な DLL はビルド時に実行ファイルの隣へコピーされる。
+
+## receiver のインストーラ
+
+```sh
+cd receiver && npm install && npm run build
+```
+
+`receiver/dist/remote-view-receiver-setup-<バージョン>.exe` ができる。視聴する PC で実行すると、管理者権限なしでインストールされ、スタートメニューとデスクトップに「Remote View」が追加される。
+
+- 接続先と token は初回起動時に入力する。インストーラには含まれず、更新やアンインストールでも消えない。`npm start` で入力済みの PC では、そのまま引き継がれる。
+- 署名していないため、ダウンロードして実行すると Windows の警告（SmartScreen）が出ることがある。
 
 ## 開発フロー
 
