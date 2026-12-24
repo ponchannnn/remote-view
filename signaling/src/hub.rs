@@ -107,6 +107,8 @@ impl Hub {
             return;
         };
         let session_id = Uuid::new_v4().to_string();
+        let viewer = self.clients.get(&receiver).map(|c| c.id.as_str());
+        tracing::info!("session {session_id}: {viewer:?} -> {sender_id:?}");
         self.sessions
             .insert(session_id.clone(), Session { sender, receiver });
         self.send(

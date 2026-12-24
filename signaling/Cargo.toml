@@ -14,6 +14,10 @@ tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
 uuid = { version = "1.30.0", features = ["v4"] }
 
+# 状態を持つ処理の途中で panic すると復帰できないので、プロセスごと終了して systemd に任せる。
+[profile.release]
+panic = "abort"
+
 [dev-dependencies]
 futures-util = "0.3.34"
 tokio-tungstenite = "0.30.0"

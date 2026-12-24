@@ -137,6 +137,30 @@ async fn closes_when_register_never_arrives() {
 }
 
 #[tokio::test]
+async fn limits_only_unauthenticated_connections() {
+    let url = start(|c| c.max_unauthenticated = 2).await;
+    // 認証が済んだ接続は数えない。
+    let mut clients = vec![];
+    for i in 0..4 {
+        clients.push(Client::register(&url, "sender", &format!("pc{i}")).await);
+    }
+
+    let waiting = [Client::open(&url).await, Client::open(&url).await];
+    assert!(connect_async(&url).await.is_err());
+
+    drop(waiting);
+    let mut reopened = connect_async(&url).await;
+    for _ in 0..50 {
+        if reopened.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        reopened = connect_async(&url).await;
+    }
+    assert!(reopened.is_ok());
+}
+
+#[tokio::test]
 async fn relays_handshake_in_both_directions() {
     let url = start(|_| {}).await;
     let (mut sender, mut receiver, session) = start_session(&url).await;

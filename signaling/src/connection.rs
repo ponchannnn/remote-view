@@ -8,7 +8,10 @@ use axum::{
 };
 use remote_view_protocol::{ErrorCode, Role, SignalingMessage, PROTOCOL_VERSION};
 use subtle::ConstantTimeEq;
-use tokio::time::{interval_at, sleep_until, timeout, Instant};
+use tokio::{
+    sync::OwnedSemaphorePermit,
+    time::{interval_at, sleep_until, timeout, Instant},
+};
 
 use crate::AppState;
 
@@ -21,7 +24,13 @@ struct Registration {
     name: Option<String>,
 }
 
-pub async fn handle(mut socket: WebSocket, state: Arc<AppState>) {
+/// `permit` は認証が済むか、接続を終えるまで持つ。
+pub async fn handle(
+    mut socket: WebSocket,
+    state: Arc<AppState>,
+    origin: String,
+    permit: OwnedSemaphorePermit,
+) {
     let received = timeout(state.config.register_timeout, receive_text(&mut socket)).await;
     let result = match received {
         Ok(Some(text)) => authenticate(&text, &state.config.token),
@@ -29,9 +38,13 @@ pub async fn handle(mut socket: WebSocket, state: Arc<AppState>) {
         Err(_) => Err((ErrorCode::Unauthorized, "register timed out".to_owned())),
     };
     match result {
-        Ok(registration) => serve(&mut socket, &state, registration).await,
+        Ok(registration) => {
+            drop(permit);
+            tracing::info!("authenticated from {origin:?}");
+            serve(&mut socket, &state, registration).await;
+        }
         Err((code, message)) => {
-            tracing::warn!("registration rejected: {code:?}");
+            tracing::warn!("registration rejected from {origin:?}: {code:?}");
             send(&mut socket, &error(code, message)).await;
         }
     }
