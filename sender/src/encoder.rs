@@ -63,8 +63,6 @@ pub struct EncoderSettings {
     /// 符号化する大きさ。偶数であること。
     pub output: Size,
     pub fps: u32,
-    /// bps
-    pub bitrate: u32,
 }
 
 pub enum VideoEncoder {
@@ -73,11 +71,26 @@ pub enum VideoEncoder {
 }
 
 impl VideoEncoder {
-    pub fn new(device: &ID3D11Device, settings: EncoderSettings) -> Result<Self> {
+    /// `bitrate` は bps。
+    pub fn new(device: &ID3D11Device, settings: EncoderSettings, bitrate: u32) -> Result<Self> {
         Ok(match settings.codec {
-            Codec::H264 => Self::Nvenc(NvencEncoder::new(device, settings)?),
-            Codec::Vp8 | Codec::Vp9 => Self::Vpx(VpxEncoder::new(device, settings)?),
+            Codec::H264 => Self::Nvenc(NvencEncoder::new(device, settings, bitrate)?),
+            Codec::Vp8 | Codec::Vp9 => Self::Vpx(VpxEncoder::new(device, settings, bitrate)?),
         })
+    }
+
+    /// 次のフレームからビットレートを変える。どのエンコーダもキーフレームを出すので、頻繁には呼ばないこと。
+    pub fn set_bitrate(&mut self, bitrate: u32) -> Result<()> {
+        match self {
+            Self::Nvenc(encoder) => {
+                encoder.set_bitrate(bitrate);
+            }
+            // ffmpeg の libvpx は途中で変えられないので、作り直す。
+            Self::Vpx(encoder) => {
+                *encoder = VpxEncoder::new(&encoder.device, encoder.settings, bitrate)?;
+            }
+        }
+        Ok(())
     }
 
     /// 1フレームを符号化する。`texture` は `settings.source` の大きさの BGRA であること。
@@ -95,7 +108,13 @@ impl VideoEncoder {
     }
 }
 
+/// 1フレームの大きさを抑え、送信待ちによる遅延を防ぐ。
+fn nvenc_buffer_size(bitrate: u32, fps: u32) -> i32 {
+    (bitrate / fps * 2) as i32
+}
+
 pub struct NvencEncoder {
+    fps: u32,
     codec: CodecContext,
     frames: FramePool,
     d3d_context: ID3D11DeviceContext,
@@ -104,24 +123,33 @@ pub struct NvencEncoder {
 }
 
 impl NvencEncoder {
-    fn new(device: &ID3D11Device, settings: EncoderSettings) -> Result<Self> {
+    fn new(device: &ID3D11Device, settings: EncoderSettings, bitrate: u32) -> Result<Self> {
         let scaler = (settings.source != settings.output)
             .then(|| Converter::new(device, settings.source, settings.output))
             .transpose()?;
         let frames = FramePool::new(device, settings.output)?;
-        let codec = CodecContext::open(c"h264_nvenc", settings, NVENC_OPTIONS, |ctx| {
+        let codec = CodecContext::open(c"h264_nvenc", settings, bitrate, NVENC_OPTIONS, |ctx| {
             ctx.pix_fmt = AVPixelFormat::AV_PIX_FMT_D3D11;
-            // 1フレームの大きさを抑え、送信待ちによる遅延を防ぐ。
-            ctx.rc_buffer_size = (settings.bitrate / settings.fps * 2) as i32;
+            ctx.rc_buffer_size = nvenc_buffer_size(bitrate, settings.fps);
             // SAFETY: frames は有効。参照の所有権は ctx に移る。
             ctx.hw_frames_ctx = unsafe { av_buffer_ref(frames.0) };
         })?;
         Ok(Self {
+            fps: settings.fps,
             codec,
             frames,
             d3d_context: unsafe { device.GetImmediateContext()? },
             scaler,
         })
+    }
+
+    /// 値を変えておくと、ffmpeg が次のフレームで反映する。
+    fn set_bitrate(&mut self, bitrate: u32) {
+        // SAFETY: ctx は有効で、符号化と同じスレッドから変更している。
+        let ctx = unsafe { &mut *self.codec.ctx };
+        ctx.bit_rate = bitrate.into();
+        ctx.rc_max_rate = bitrate.into();
+        ctx.rc_buffer_size = nvenc_buffer_size(bitrate, self.fps);
     }
 
     fn encode(
@@ -148,6 +176,8 @@ impl NvencEncoder {
 }
 
 pub struct VpxEncoder {
+    device: ID3D11Device,
+    settings: EncoderSettings,
     codec: CodecContext,
     converter: Converter,
     d3d_context: ID3D11DeviceContext,
@@ -158,18 +188,18 @@ pub struct VpxEncoder {
 }
 
 impl VpxEncoder {
-    fn new(device: &ID3D11Device, settings: EncoderSettings) -> Result<Self> {
+    fn new(device: &ID3D11Device, settings: EncoderSettings, bitrate: u32) -> Result<Self> {
         let (name, options) = match settings.codec {
             Codec::Vp9 => (c"libvpx-vp9", VP9_OPTIONS),
             _ => (c"libvpx", VP8_OPTIONS),
         };
-        let codec = CodecContext::open(name, settings, options, |ctx| {
+        let codec = CodecContext::open(name, settings, bitrate, options, |ctx| {
             ctx.pix_fmt = AVPixelFormat::AV_PIX_FMT_YUV420P;
             ctx.colorspace = AVColorSpace::AVCOL_SPC_SMPTE170M;
             ctx.color_range = AVColorRange::AVCOL_RANGE_MPEG;
             // 最小 = 最大 = 目標のとき CBR になる。
             ctx.rc_min_rate = ctx.bit_rate;
-            ctx.rc_buffer_size = (settings.bitrate / 2) as i32;
+            ctx.rc_buffer_size = (bitrate / 2) as i32;
             ctx.thread_count = VPX_THREADS;
         })?;
         let texture = |usage| create_texture(device, settings.output, DXGI_FORMAT_NV12, usage);
@@ -182,6 +212,8 @@ impl VpxEncoder {
             check(av_frame_get_buffer(frame.0, 0))?;
         }
         Ok(Self {
+            device: device.clone(),
+            settings,
             codec,
             converter: Converter::new(device, settings.source, settings.output)?,
             d3d_context: unsafe { device.GetImmediateContext()? },
@@ -245,6 +277,7 @@ impl CodecContext {
     fn open(
         name: &CStr,
         settings: EncoderSettings,
+        bitrate: u32,
         options: Options,
         configure: impl FnOnce(&mut AVCodecContext),
     ) -> Result<Self> {
@@ -272,8 +305,8 @@ impl CodecContext {
             // キーフレームは要求されたときだけ出す。定期的に出すと、そのたびに帯域が跳ねる。
             ctx.gop_size = i32::MAX;
             ctx.max_b_frames = 0;
-            ctx.bit_rate = settings.bitrate.into();
-            ctx.rc_max_rate = settings.bitrate.into();
+            ctx.bit_rate = bitrate.into();
+            ctx.rc_max_rate = bitrate.into();
             ctx.flags |= AV_CODEC_FLAG_LOW_DELAY as i32;
             configure(ctx);
 
@@ -429,9 +462,8 @@ mod tests {
             source,
             output,
             fps: 60,
-            bitrate: 8_000_000,
         };
-        let mut encoder = VideoEncoder::new(&device, settings).unwrap();
+        let mut encoder = VideoEncoder::new(&device, settings, 8_000_000).unwrap();
         let packets: Vec<_> = (0..20)
             .map(|i| {
                 encoder
@@ -517,5 +549,71 @@ mod tests {
         let is_keyframe = |data: &[u8]| data[0] & 0b100 == 0;
         check_codec(Codec::Vp9, (1280, 720), is_keyframe);
         check_codec(Codec::Vp9, (854, 480), is_keyframe);
+    }
+
+    /// 毎フレーム違うノイズを符号化し、変更後の量が目標に近いことを確かめる。
+    #[test]
+    fn nvenc_changes_bitrate() {
+        let size = (1280, 720);
+        let (device, context) = windows_capture::d3d11::create_d3d_device().unwrap();
+        let texture = create_texture(
+            &device,
+            size,
+            DXGI_FORMAT_B8G8R8A8_UNORM,
+            D3D11_USAGE_DEFAULT,
+        )
+        .unwrap();
+        let settings = EncoderSettings {
+            codec: Codec::H264,
+            source: size,
+            output: size,
+            fps: 60,
+        };
+        let mut encoder = VideoEncoder::new(&device, settings, 8_000_000).unwrap();
+        // 1枚分より長いノイズを1度だけ作り、読む位置をずらして毎フレーム違う画面にする。
+        const SHIFT: usize = 4 * 97;
+        let mut noise = vec![0u8; (size.0 * size.1 * 4) as usize + 180 * SHIFT];
+        rand::fill(&mut noise[..]);
+        // 強いノイズは、最低の画質でも目標まで縮まない。
+        noise.iter_mut().for_each(|value| *value = 100 + *value / 8);
+        let mut average = |bitrate: Option<u32>, first: u64| {
+            if let Some(bitrate) = bitrate {
+                encoder.set_bitrate(bitrate).unwrap();
+            }
+            let mut bytes = 0;
+            for i in first..first + 60 {
+                unsafe {
+                    context.UpdateSubresource(
+                        &texture,
+                        0,
+                        None,
+                        noise[i as usize * SHIFT..].as_ptr().cast(),
+                        size.0 * 4,
+                        0,
+                    );
+                }
+                let data = encoder
+                    .encode(&texture, Duration::from_micros(i * 16_667), i == 0)
+                    .unwrap()
+                    .unwrap();
+                // 変更した直後のフレームだけがキーフレームになる。
+                assert_eq!(h264_has_idr_with_headers(&data), i == first, "{i}");
+                if i >= first + 20 {
+                    bytes += data.len();
+                }
+            }
+            (bytes * 8) as f64 / 40.0 * 60.0
+        };
+        for (i, bitrate) in [None, Some(2_000_000), Some(6_000_000)]
+            .into_iter()
+            .enumerate()
+        {
+            let target = f64::from(bitrate.unwrap_or(8_000_000));
+            let actual = average(bitrate, i as u64 * 60);
+            assert!(
+                (0.5 * target..1.5 * target).contains(&actual),
+                "{target}: {actual}"
+            );
+        }
     }
 }

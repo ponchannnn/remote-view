@@ -71,6 +71,10 @@ export class ViewerSession {
     if (this.#control?.readyState === 'open') this.#control.send(JSON.stringify(message));
   }
 
+  getStats() {
+    return this.#pc.getStats();
+  }
+
   close() {
     if (this.#closed) return;
     this.#closed = true;

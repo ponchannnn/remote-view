@@ -53,7 +53,7 @@
           <label>モニタ <select name="monitor"></select></label>
           <label>解像度 <select name="size"></select></label>
           <label>フレームレート <select name="fps"></select></label>
-          <label>ビットレート <select name="bitrate"></select></label>
+          <label>ビットレートの上限 <select name="bitrate"></select></label>
           <label>コーデック <select name="codec"></select></label>
           <label>Windows の音声 <select name="systemAudio"></select></label>
           <label>Windows の音量 <input name="systemVolume" type="range" min="0" max="1" step="0.01" /></label>
@@ -63,6 +63,7 @@
         <footer>
           <span id="p2p-status" role="status"></span>
           <span id="control-status"></span>
+          <span id="link-status"></span>
           <button id="toggle-settings" type="button" aria-expanded="false" aria-controls="stream-settings" disabled>
             画質と音声
           </button>
