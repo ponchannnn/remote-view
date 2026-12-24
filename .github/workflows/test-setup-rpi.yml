@@ -1,0 +1,22 @@
+# RPi と同じ ARM の Linux で、セットアップを最初から最後まで試す。
+name: test-setup-rpi
+
+on:
+  pull_request:
+    paths: ['signaling/**', 'protocol/**', 'docs/connection-code-example.json', 'scripts/sign-release.mjs', '.github/workflows/test-setup-rpi.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck signaling/deploy/*.sh
+      - run: signaling/deploy/package.sh
+      - run: sudo CI="$CI" signaling/deploy/test-setup-rpi.sh
