@@ -92,7 +92,8 @@ sleep 1
     source <(sed '$d' "$DEPLOY/setup-rpi.sh")
     install_cloudflared
 ) >"$T/out" 2>&1 || fail 'cloudflared のインストール'
-REAL=$(command -v cloudflared)
+REAL=$T/cloudflared
+cp "$(command -v cloudflared)" "$REAL"
 "$REAL" --origincert "$T/none.pem" tunnel route dns x "$HOST" >"$T/out" 2>&1 && fail 'cert なしで成功した'
 has "$T/none.pem"
 "$REAL" tunnel create --help >"$T/out" 2>&1
@@ -105,9 +106,10 @@ has "--config $CONFIG"
 timeout 20 "$REAL" service uninstall >/dev/null 2>&1 || true
 rm -rf /etc/cloudflared /etc/systemd/system/cloudflared*
 systemctl daemon-reload
-time curl -sv --max-time 10 --doh-url https://1.1.1.1/dns-query --insecure --connect-to ::127.0.0.1:18943 "https://$HOST/healthz" || true
 ok 'cloudflared を導入でき、オプションが通る'
 
+# パッケージは、ここに本物へのリンクを作っている。
+rm -f /usr/local/bin/cloudflared
 cat >/usr/local/bin/cloudflared <<STUB
 #!/usr/bin/env bash
 echo "\$*" >>"$T/calls"
